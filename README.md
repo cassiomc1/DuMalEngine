@@ -1,11 +1,21 @@
-# DuMalEngine v0.2.0 — Unified 2D + 3D Action-Horror & Open-World Engine
+# DuMalEngine v0.2.0 (Beta) — Unified 2D + 3D Action-Horror & Open-World Engine
 
 [![Build & Test DuMalEngine](https://github.com/cassiomc1/DuMalEngine/actions/workflows/main.yml/badge.svg)](https://github.com/cassiomc1/DuMalEngine/actions/workflows/main.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Status: Beta](https://img.shields.io/badge/status-beta-yellow.svg)](#status-beta)
 
 ![DuMalEngine hero banner: moonlit pine forest at night with the titles DUMAL ENGINE, Unified 2D + 3D Action-Horror Engine, and the stack tags C++20, Three.js, Web SDK, MCP / AI](screenshots/dumalengine-hero.png)
 
 **DuMalEngine v0.2.0** unifies **six specialized 3D game & graphics engines** into a single cohesive hybrid architecture — combining a **Three.js / TypeScript Web SDK & Interactive 3D Studio (`web/`)**, a **Native C++20 / Northlight Core & Asset Pipeline (`src/`, `tools/`)**, a **Google Colab NVIDIA H100 Path-Tracing Backend (`colab-renderer/`)**, and a **Model Context Protocol (MCP) Server (`mcp-server/`)** for live AI agent control.
+
+## Status: Beta
+
+DuMalEngine is **pre-1.0 beta** at v0.2.0: every surface builds and is tested on each push, but the public contracts are still moving.
+
+- **What beta means here** — the `dumalengine` exports, the binary asset formats (`BINMSH`, `TEX`) and the Studio ⇄ MCP bridge protocol (`ws://127.0.0.1:4173/ws/studio`) can change in any minor release, with no migration tooling. Pin a tag if you depend on them.
+- **Covered by CI** — Web SDK & Studio (typecheck, Vitest, app and SDK builds), MCP server (typecheck + tests), Colab renderer (pytest) and the native C++20 core (`ctest` on Linux GCC, Linux Clang, Windows MSVC, macOS ARM64 Clang).
+- **Least exercised** — native loaders against real shipped assets, the Colab H100 backend (needs a live GPU tunnel to run at all), and the newer 2D SDK tooling in Studio.
+- **Not intended for** — shipping production titles or unattended hosts. The Studio bridge authenticates with a local token and only accepts local origins, but nothing here is hardened against hostile input beyond that.
 
 ---
 
