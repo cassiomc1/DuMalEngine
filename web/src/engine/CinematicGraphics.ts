@@ -1485,7 +1485,7 @@ export function createDuMalRuntimeBridge(opts: RuntimeBridgeOptions) {
 
     return {
       engine: 'DuMalEngine-Unified',
-      version: '0.2.0',
+      version: '0.2.0-beta.1',
       timestamp: Date.now(),
       camera: {
         position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },

@@ -10,7 +10,7 @@ export interface CreateServerDeps {
   colab: ColabH100Client;
 }
 
-export const MCP_SERVER_VERSION = '0.2.0';
+export const MCP_SERVER_VERSION = '0.2.0-beta.1';
 
 interface ViewportCapture {
   dataUrl: string;

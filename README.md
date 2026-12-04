@@ -10,9 +10,9 @@
 
 ## Status: Beta
 
-DuMalEngine is **pre-1.0 beta** at v0.2.0: every surface builds and is tested on each push, but the public contracts are still moving.
+DuMalEngine is **pre-1.0 beta**: the web SDK and MCP server ship as `0.2.0-beta.1`, every surface builds and is tested on each push, but the public contracts are still moving.
 
-- **What beta means here** — the `dumalengine` exports, the binary asset formats (`BINMSH`, `TEX`) and the Studio ⇄ MCP bridge protocol (`ws://127.0.0.1:4173/ws/studio`) can change in any minor release, with no migration tooling. Pin a tag if you depend on them.
+- **What beta means here** — the `dumalengine` exports, the binary asset formats (`BINMSH`, `TEX`) and the Studio ⇄ MCP bridge protocol (`ws://127.0.0.1:4173/ws/studio`) can change in any minor release, with no migration tooling. Pin a tag or an exact package version if you depend on them.
 - **Covered by CI** — Web SDK & Studio (typecheck, Vitest, app and SDK builds), MCP server (typecheck + tests), Colab renderer (pytest) and the native C++20 core (`ctest` on Linux GCC, Linux Clang, Windows MSVC, macOS ARM64 Clang).
 - **Least exercised** — native loaders against real shipped assets, the Colab H100 backend (needs a live GPU tunnel to run at all), and the newer 2D SDK tooling in Studio.
 - **Not intended for** — shipping production titles or unattended hosts. The Studio bridge authenticates with a local token and only accepts local origins, but nothing here is hardened against hostile input beyond that.
