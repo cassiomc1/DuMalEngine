@@ -183,3 +183,92 @@ export type {
   ViewRect,
   ViewportRect,
 } from './engine/2d';
+
+// 8. The-Forge `GPUCfg` Device Tiers, Quality Budgets & Adaptive Quality Director
+export {
+  QUALITY_BY_TIER,
+  QualityDirector,
+  applyQuality,
+  applyShadowQuality,
+  classifyDevice,
+  detectMobile,
+  readDeviceSignals,
+  resolveQuality,
+  shiftTier,
+  tierRank,
+} from './engine/DeviceTier';
+export type {
+  DeviceProfile,
+  DeviceSignals,
+  DeviceTier,
+  QualityChange,
+  QualityDirectorOptions,
+  QualitySettings,
+} from './engine/DeviceTier';
+
+// 9. The-Forge `ResourceLoader` Budgeted Async Streaming
+export { StreamingCancelledError, StreamingLoader } from './engine/ResourceStreaming';
+export type { StreamRequest, StreamingLoaderOptions, StreamingStats } from './engine/ResourceStreaming';
+
+// 10. Blockbench Keyframe Timeline, Interpolation & Bezier Easing
+export {
+  EASINGS,
+  KeyframeTimeline,
+  NumberTrack,
+  QuaternionTrack,
+  VectorTrack,
+  cubicBezierEasing,
+  numberTrack,
+  quaternionTrack,
+  vectorTrack,
+} from './engine/KeyframeAnimator';
+export type {
+  EasingFn,
+  EasingName,
+  Interpolation,
+  Keyframe,
+  KeyframeTimelineOptions,
+  LoopMode,
+  NumberKeyframe,
+  QuaternionKeyframe,
+  VectorKeyframe,
+} from './engine/KeyframeAnimator';
+
+// 11. LBA2 Isometric Projection, A* Tile Navigation & Trigger Zones
+export { IsoProjection, ZoneTracker, findPath, lineOfSight, sortIsoDepth, zoneContains } from './engine/IsoGrid';
+export type {
+  IsoCoord,
+  IsoProjectionOptions,
+  IsoScreenPoint,
+  IsoWalkGrid,
+  PathOptions,
+  PathResult,
+  TriggerZone,
+  ZoneActor,
+  ZoneEvent,
+  ZoneEventType,
+  ZoneShape,
+} from './engine/IsoGrid';
+
+// 12. OhMyGame Deterministic Playtest Record & Replay
+export {
+  PLAYTEST_FORMAT_VERSION,
+  PlaytestRecorder,
+  captureInput2D,
+  createInput2DHarness,
+  digestState,
+  replayPlaytest,
+  restoreInput2D,
+  stableStringify,
+} from './engine/PlaytestRecorder';
+export type {
+  Input2DHarnessOptions,
+  Input2DSnapshot,
+  PlaytestFrame,
+  PlaytestHarness,
+  PlaytestRecorderOptions,
+  PlaytestRecording,
+  PlaytestReplayOptions,
+  PlaytestReplayResult,
+  SteppableGame,
+} from './engine/PlaytestRecorder';

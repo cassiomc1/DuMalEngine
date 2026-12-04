@@ -6,7 +6,7 @@
 
 ![DuMalEngine hero banner: moonlit pine forest at night with the titles DUMAL ENGINE, Unified 2D + 3D Action-Horror Engine, and the stack tags C++20, Three.js, Web SDK, MCP / AI](screenshots/dumalengine-hero.png)
 
-**DuMalEngine v0.2.0** unifies **six specialized 3D game & graphics engines** into a single cohesive hybrid architecture — combining a **Three.js / TypeScript Web SDK & Interactive 3D Studio (`web/`)**, a **Native C++20 / Northlight Core & Asset Pipeline (`src/`, `tools/`)**, a **Google Colab NVIDIA H100 Path-Tracing Backend (`colab-renderer/`)**, and a **Model Context Protocol (MCP) Server (`mcp-server/`)** for live AI agent control.
+**DuMalEngine v0.2.0** unifies **eleven specialized game, graphics and tooling subsystems** into a single cohesive hybrid architecture — combining a **Three.js / TypeScript Web SDK & Interactive 3D Studio (`web/`)**, a **Native C++20 / Northlight Core & Asset Pipeline (`src/`, `tools/`)**, a **Google Colab NVIDIA H100 Path-Tracing Backend (`colab-renderer/`)**, and a **Model Context Protocol (MCP) Server (`mcp-server/`)** for live AI agent control.
 
 ## Status: Beta
 
@@ -19,7 +19,7 @@ DuMalEngine is **pre-1.0 beta** at v0.2.0: every surface builds and is tested on
 
 ---
 
-## Architecture — 6 Engines Unified into One (`dumalengine`)
+## Architecture — 11 Subsystems Unified into One (`dumalengine`)
 
 | # | Unified Subsystem | Origins & Inspiration | Key Exports (`dumalengine`) |
 | --- | --- | --- | --- |
@@ -29,6 +29,11 @@ DuMalEngine is **pre-1.0 beta** at v0.2.0: every surface builds and is tested on
 | **4** | **REDox Zero-GC Survival State & Token Engine** | `CAPCOM-TD-OSS/REDox` flat typed-array state buffers | `REDoxStateBuffer`, `RE_STATE`, `RE_TOKEN`, `getHealthCondition` |
 | **5** | **Character-Clips Skeletal Rig, Analytic IK & Survival Collision** | `luccacerfz/character-clips` + `OpenResident` / `reevengi` | `indexSkeletonBones`, `solveTwoBoneIK`, `resolveOBBSlide`, `resolveWorldColliders2D`, `CLASSIC_CAMERA_ZONES` |
 | **6** | **OpenRW World AI, Infected FSM, Ragdoll & 3D Pickups** | `rwengine/openrw` CharacterController FSM & world pickups | `NightmareEnemyManager`, `ENEMY_FSM`, `PickupManager`, `PICKUP_STYLES`, `OpenRWDebugOverlay` |
+| **7** | **The-Forge `GPUCfg` Device Tiers & Quality Director** | [ConfettiFX/The-Forge](https://github.com/ConfettiFX/The-Forge) GPU configuration, dynamic resolution | `classifyDevice`, `QUALITY_BY_TIER`, `resolveQuality`, `QualityDirector`, `applyQuality`, `applyShadowQuality` |
+| **8** | **The-Forge `ResourceLoader` Budgeted Async Streaming** | The-Forge `addResource` / `SyncToken` / staging budget | `StreamingLoader`, `StreamingCancelledError` |
+| **9** | **Blockbench Keyframe Timeline, Interpolation & Bezier Easing** | [JannisX11/blockbench](https://github.com/JannisX11/blockbench) animation timeline | `KeyframeTimeline`, `NumberTrack`, `VectorTrack`, `QuaternionTrack`, `cubicBezierEasing`, `EASINGS` |
+| **10** | **LBA2 Isometric World, A* Tile Navigation & Trigger Zones** | [2point21/lba2-classic](https://github.com/2point21/lba2-classic) + [LBALab community fork](https://github.com/LBALab/lba2-classic-community) | `IsoProjection`, `sortIsoDepth`, `findPath`, `lineOfSight`, `ZoneTracker` |
+| **11** | **Deterministic Playtest Record & Replay** | [WhiteTowerAI/ohmygame](https://github.com/WhiteTowerAI/ohmygame) agent playtesting | `PlaytestRecorder`, `replayPlaytest`, `createInput2DHarness`, `digestState` |
 
 Plus remote GPU & AI agent bridges:
 - **Google Colab NVIDIA H100 (80GB HBM3) Path-Tracing Adapter**: `ColabH100Adapter`, `serializeDuMalScene`, `createDuMalRuntimeBridge`
@@ -198,6 +203,79 @@ this.setStatus('Fuel collected: 3 of 6.');                      // HUD + screen 
 | `Random` | Seeded PRNG (`createPrng`, `fork`, `int`, `pick`) for reproducible generation |
 | `Text2D` | Cached canvas text as batched sprites |
 | `Game2D` | Fixed-timestep loop (1/60 s, capped catch-up + slow-frame counter), DPR cap, reduced motion, status live region, viewport + clear color, headless-safe |
+
+### Imported Systems — Device Tiers, Streaming, Keyframes, Iso Grid & Playtest Replay
+
+Five subsystems were re-implemented from the published techniques of the projects listed above (no upstream source copied): The-Forge's `GPUCfg` and `ResourceLoader`, Blockbench's animation timeline, LBA2's isometric world, and OhMyGame's agent playtesting.
+
+**Device tiers & adaptive quality** — classify the device once, then shed resolution before shedding a tier.
+
+```ts
+import { classifyDevice, readDeviceSignals, resolveQuality, QualityDirector, applyQuality } from 'dumalengine';
+
+const profile = classifyDevice(readDeviceSignals(engine.renderer));   // 'low' | 'mid' | 'high' | 'ultra'
+const director = new QualityDirector(resolveQuality(profile.tier));
+applyQuality(engine.renderer, director.settings);
+
+engine.onStats(({ frameTimeMs }) => {
+  if (director.recordFrame(frameTimeMs)) applyQuality(engine.renderer, director.settings);
+});
+```
+
+**Budgeted streaming** — queue work, spend a fixed cost per frame, wait on a token instead of a global "all done".
+
+```ts
+import { StreamingLoader } from 'dumalengine';
+
+const loader = new StreamingLoader({ budgetBytes: 4 * 1024 * 1024, maxConcurrent: 3 });
+const token = loader.lastEnqueuedToken;
+const zombie = loader.enqueue({ key: 'zombie', bytes: 2_000_000, priority: 10, load: () => loadGLTF('zombie.glb') });
+
+loader.update();                              // once per frame
+// later: if (loader.isTokenCompleted(token)) spawnEverything();
+```
+
+**Keyframe timeline with authored easing** — step, linear or Catmull-Rom per segment, CSS-style bezier curves, slerp for rotations.
+
+```ts
+import { KeyframeTimeline, cubicBezierEasing } from 'dumalengine';
+
+const timeline = new KeyframeTimeline({ loop: 'pingpong' }).addVectorTrack('position', [
+  { time: 0, value: [0, 2, 0], easing: cubicBezierEasing(0.34, 1.56, 0.64, 1) },
+  { time: 1.5, value: [4, 2, 0], interpolation: 'catmullrom' },
+  { time: 3, value: [0, 4, 2] },
+]);
+
+timeline.update(dt);
+timeline.applyTo(flashlightRig);               // drives position / scale / quaternion tracks
+```
+
+**Isometric grid (LBA2)** — diamond projection, painter's order, A* without corner cutting, and enter/stay/exit zones.
+
+```ts
+import { IsoProjection, findPath, sortIsoDepth, ZoneTracker } from 'dumalengine';
+
+const iso = new IsoProjection({ tileWidth: 64, tileHeight: 32, originX: 480, originY: 40 });
+const found = findPath(collisionMap, heroTile, clickedTile);      // { path, cost, visited } | null
+const drawOrder = sortIsoDepth(sprites, (s) => iso.depthKey(s.col, s.row, s.elevation));
+
+const zones = new ZoneTracker().add({ id: 'exit', col: 12, row: 4, cols: 2, rows: 1, once: true });
+for (const event of zones.update(actors)) trigger(event);
+```
+
+**Playtest record & replay** — deterministic runs an agent or CI can diff after a change.
+
+```ts
+import { PlaytestRecorder, replayPlaytest, createInput2DHarness } from 'dumalengine';
+
+const recorder = new PlaytestRecorder(createInput2DHarness(game, game.input));
+recorder.run(600);
+const recording = recorder.toRecording();                          // JSON-safe [{ input, digest }]
+
+const fresh = new Platformer(engine.renderer);
+const result = replayPlaytest(createInput2DHarness(fresh, fresh.input), recording);
+if (!result.ok) throw new Error(`diverged at frame ${result.divergedAt}`);
+```
 
 ### Web Commands
 
