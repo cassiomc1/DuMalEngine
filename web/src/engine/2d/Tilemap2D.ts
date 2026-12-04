@@ -142,6 +142,17 @@ export class Tilemap2D {
     return out;
   }
 
+  /** Tile containing a world point. May lie outside the map; `getTile` reports that with -1. */
+  worldToTile(x: number, y: number): TilePosition {
+    return { c: Math.floor(x / this.tileWidth), r: this.rows - 1 - Math.floor(y / this.tileHeight) };
+  }
+
+  /** Solid test for a world point, honouring `boundsSolid`. */
+  isSolidAt(x: number, y: number): boolean {
+    const { c, r } = this.worldToTile(x, y);
+    return this.isSolid(c, r);
+  }
+
   worldRect(): ViewRect {
     return { left: 0, right: this.cols * this.tileWidth, bottom: 0, top: this.rows * this.tileHeight };
   }

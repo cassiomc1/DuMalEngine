@@ -26,7 +26,7 @@ import {
   createTilesetTexture,
 } from './pixelArt';
 
-const TILE = 16;
+export const TILE = 16;
 const DESIGN_WIDTH = 320;
 const DESIGN_HEIGHT = 180;
 
@@ -36,7 +36,7 @@ const sp = (n: number): string => ' '.repeat(n);
  * ASCII level: `#` grass, `D` dirt, `A` asphalt, `L` lane edge, `=` guardrail (one-way platform),
  * `P` player start, `F` fuel can, `E` finish sign. Row 0 is the top of the map.
  */
-const LEVEL: readonly string[] = [
+export const LEVEL: readonly string[] = [
   '',
   '',
   '',
@@ -51,15 +51,15 @@ const LEVEL: readonly string[] = [
   'D'.repeat(15) + sp(3) + 'D'.repeat(11) + sp(3) + 'D'.repeat(29) + sp(3) + 'D'.repeat(26) + sp(3) + 'D'.repeat(27),
 ];
 
-const TILE_IDS: Readonly<Record<string, number>> = { '#': 1, A: 2, L: 3, D: 4, '=': 5, G: 6 };
-const SOLID_TILES = [1, 2, 3, 4, 6];
-const ONE_WAY_TILES = [5];
+export const TILE_IDS: Readonly<Record<string, number>> = { '#': 1, A: 2, L: 3, D: 4, '=': 5, G: 6 };
+export const SOLID_TILES = [1, 2, 3, 4, 6];
+export const ONE_WAY_TILES = [5];
 
-const MAX_SPEED = 118;
+export const MAX_SPEED = 118;
 const GROUND_ACCEL = 1700;
 const AIR_ACCEL = 1000;
-const JUMP_VELOCITY = 340;
-const GRAVITY = -900;
+export const JUMP_VELOCITY = 340;
+export const GRAVITY = -900;
 const COYOTE_TIME = 0.1;
 const JUMP_BUFFER = 0.12;
 

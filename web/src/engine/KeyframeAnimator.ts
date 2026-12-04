@@ -301,7 +301,7 @@ export class KeyframeTimeline {
     this.time = Math.max(0, time);
   }
 
-  /** Advances the playhead. Returns true when the loop wrapped (or the clamp hit the end). */
+  /** Advances the playhead. Returns true when the playhead wrapped (or the clamp hit an end). */
   update(deltaSeconds: number): boolean {
     if (!this.playing) return false;
     const duration = this.duration;
@@ -310,18 +310,27 @@ export class KeyframeTimeline {
       this.time = 0;
       return false;
     }
-    if (this.loop === 'loop' && this.time > duration) {
-      this.time %= duration;
-      return true;
+    if (this.loop === 'loop') {
+      if (this.time > duration || this.time < 0) {
+        this.time = ((this.time % duration) + duration) % duration;
+        return true;
+      }
+      return false;
     }
     if (this.loop === 'pingpong') {
+      // Reflecting at both ends also handles reverse playback (negative `timeScale`).
+      const wrapped = this.time < 0 || this.time > duration;
       const span = duration * 2;
-      const wrapped = this.time % span;
-      this.time = wrapped <= duration ? wrapped : span - wrapped;
-      return true;
+      const cycle = ((this.time % span) + span) % span;
+      this.time = cycle <= duration ? cycle : span - cycle;
+      return wrapped;
     }
     if (this.time >= duration) {
       this.time = duration;
+      return true;
+    }
+    if (this.time < 0) {
+      this.time = 0;
       return true;
     }
     return false;

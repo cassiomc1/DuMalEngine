@@ -235,7 +235,15 @@ export type {
 } from './engine/KeyframeAnimator';
 
 // 11. LBA2 Isometric Projection, A* Tile Navigation & Trigger Zones
-export { IsoProjection, ZoneTracker, findPath, lineOfSight, sortIsoDepth, zoneContains } from './engine/IsoGrid';
+export {
+  IsoProjection,
+  ZoneTracker,
+  findPath,
+  lineOfSight,
+  sortIsoDepth,
+  walkGridFromTilemap,
+  zoneContains,
+} from './engine/IsoGrid';
 export type {
   IsoCoord,
   IsoProjectionOptions,
@@ -243,6 +251,7 @@ export type {
   IsoWalkGrid,
   PathOptions,
   PathResult,
+  TilemapWalkOptions,
   TriggerZone,
   ZoneActor,
   ZoneEvent,
