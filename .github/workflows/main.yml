@@ -1,5 +1,8 @@
 name: Build & Test DuMalEngine
-on: ['push', 'pull_request']
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 env:
   BUILD_TYPE: Release

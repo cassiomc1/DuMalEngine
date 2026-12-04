@@ -131,7 +131,8 @@ export class StudioHUD {
         <div class="brand-pill">
           <span class="brand-dot"></span>
           <span class="brand-title">DuMalEngine</span>
-          <span class="brand-badge">Three.js v0.2.0</span>
+          <span class="brand-badge">Three.js v0.2.0-beta.1</span>
+          <span class="brand-badge is-beta" title="Pre-1.0: exports, asset formats and the MCP bridge protocol can still change">Beta</span>
           <span id="mcp-status-chip" class="status-chip" title="DuMalEngine MCP Agent Bridge">MCP: OFF</span>
         </div>
 

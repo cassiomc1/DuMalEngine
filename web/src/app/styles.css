@@ -87,6 +87,14 @@ body,
   border-radius: 999px;
 }
 
+.brand-badge.is-beta {
+  color: #f8ce5c;
+  background: rgba(248, 206, 92, 0.14);
+  border-color: rgba(248, 206, 92, 0.34);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .telemetry-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
