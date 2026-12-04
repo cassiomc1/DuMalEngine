@@ -99,7 +99,14 @@ describe('DeviceTier — The-Forge GPUCfg device budgets', () => {
     expect(upgrade?.tier).toBe('high');
 
     recovering.reset();
-    expect(recovering.settings.renderScale).toBe(1);
+    expect(recovering.settings.renderScale).toBeCloseTo(0.8);
+
+    const tuned = new QualityDirector(resolveQuality('high', { renderScale: 0.7 }), { sampleWindow: 2, cooldownMs: 0 });
+    tuned.recordFrame(4);
+    tuned.recordFrame(4);
+    expect(tuned.settings.renderScale).toBeCloseTo(0.8);
+    tuned.reset();
+    expect(tuned.settings.renderScale).toBeCloseTo(0.7);
   });
 });
 
@@ -169,6 +176,37 @@ describe('StreamingLoader — The-Forge budgeted resource loading', () => {
     await expect(cancelled).rejects.toBeInstanceOf(StreamingCancelledError);
     expect(ran).toBe(false);
     expect(loader.cancel('missing')).toBe(false);
+  });
+
+  it('lets a cancelled key be loaded again once the old request settles', async () => {
+    const started: string[] = [];
+    let release!: (value: string) => void;
+    const loader = new StreamingLoader({ budgetBytes: 8, maxConcurrent: 4 });
+
+    const first = loader.enqueue({
+      key: 'tex',
+      load: () => {
+        started.push('first');
+        return new Promise<string>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+    expect(loader.update()).toBe(1);
+    expect(loader.cancel('tex')).toBe(true);
+    await expect(first).rejects.toBeInstanceOf(StreamingCancelledError);
+
+    const second = loader.enqueue({ key: 'tex', load: () => { started.push('second'); return 'reloaded'; } });
+    expect(loader.update()).toBe(0); // the stale load still holds the key
+    release('stale');
+    await loader.pump();
+
+    expect(await second).toBe('reloaded');
+    expect(started).toEqual(['first', 'second']);
+    expect(loader.stats.activeBytes).toBe(0);
+    // Both loads charge their bytes against the budget once they settle.
+    expect(loader.stats.completedBytes).toBe(2);
+    expect(loader.stats.failed).toBe(0);
   });
 });
 
@@ -260,6 +298,17 @@ describe('KeyframeAnimator — Blockbench timeline and easing', () => {
     pingpong.seek(0.9);
     expect(pingpong.update(0.2)).toBe(true);
     expect(pingpong.time).toBeCloseTo(0.9);
+    expect(pingpong.update(0.3)).toBe(true);
+    expect(pingpong.time).toBeCloseTo(0.8);
+    expect(pingpong.update(0.1)).toBe(false);
+
+    const reverse = new KeyframeTimeline({ loop: 'loop', timeScale: -1 });
+    reverse.addNumberTrack('fov', [{ time: 0, value: 60 }, { time: 1, value: 90 }]);
+    expect(reverse.update(0.25)).toBe(true);
+    expect(reverse.time).toBeCloseTo(0.75);
+    reverse.playing = false;
+    expect(reverse.update(0.1)).toBe(false);
+    expect(reverse.time).toBeCloseTo(0.75);
   });
 });
 
@@ -337,12 +386,23 @@ describe('IsoGrid — Little Big Adventure 2 isometric world', () => {
     const once = new ZoneTracker();
     once.add({ id: 'script', col: 0, row: 0, once: true });
     expect(once.update([{ id: 'hero', col: 0, row: 0 }])).toHaveLength(1);
+    expect(once.update([{ id: 'hero', col: 0, row: 0 }])).toEqual([]);
     once.update([{ id: 'hero', col: 1, row: 1 }]);
     expect(once.update([{ id: 'hero', col: 0, row: 0 }])).toEqual([]);
 
     const disabled = new ZoneTracker();
     disabled.add({ id: 'off', col: 0, row: 0, enabled: false });
     expect(disabled.update([{ id: 'hero', col: 0, row: 0 }])).toEqual([]);
+    expect(disabled.isInside('off', 'hero')).toBe(true);
+
+    const moved = new ZoneTracker();
+    moved.add({ id: 'room', col: 0, row: 0, cols: 2 });
+    expect(moved.update([{ id: 'hero', col: 1, row: 0 }])).toEqual([
+      { type: 'enter', zoneId: 'room', entityId: 'hero' },
+    ]);
+    moved.add({ id: 'room', col: 5, row: 0, cols: 2 });
+    expect(moved.update([{ id: 'hero', col: 1, row: 0 }])).toEqual([]);
+    expect(moved.isInside('room', 'hero')).toBe(false);
   });
 });
 
@@ -460,5 +520,30 @@ describe('PlaytestRecorder — deterministic record and replay', () => {
     const result = replayPlaytest(createInput2DHarness(replayGame, replayInput), recording);
     expect(result.ok).toBe(true);
     expect(replayGame.x).toBe(game.x);
+  });
+
+  it('stores a copy of each frame input', () => {
+    const live = { held: 1 };
+    let steps = 0;
+    const harness: PlaytestHarness = {
+      captureInput: () => live,
+      applyInput: () => {},
+      captureState: () => ({ steps }),
+      step: () => {
+        steps += 1;
+        live.held += 1;
+      },
+    };
+    const recorder = new PlaytestRecorder(harness);
+    recorder.step();
+    recorder.step();
+    expect(recorder.toRecording().frames.map((frame) => (frame.input as { held: number }).held)).toEqual([1, 2]);
+  });
+
+  it('refuses a recording from another format version', () => {
+    const { harness } = toyHarness();
+    expect(() => replayPlaytest(harness, { version: 99, stepMs: 16, frames: [] })).toThrow(
+      /Unsupported playtest recording version/,
+    );
   });
 });

@@ -289,6 +289,7 @@ export class QualityDirector {
   private currentSettings: QualitySettings;
   private currentTier: DeviceTier;
   private currentScale: number;
+  private readonly initialScale: number;
   private readonly samples: number[] = [];
   private sinceChangeMs = 0;
   private readonly listeners: Array<(change: QualityChange) => void> = [];
@@ -319,6 +320,7 @@ export class QualityDirector {
     this.ceiling = settings.tier;
     this.currentTier = settings.tier;
     this.currentScale = Math.max(this.options.minRenderScale, Math.min(this.options.maxRenderScale, settings.renderScale));
+    this.initialScale = this.currentScale;
     this.currentSettings = resolveQuality(this.currentTier, { ...this.overrides, renderScale: this.currentScale });
   }
 
@@ -356,12 +358,12 @@ export class QualityDirector {
     return null;
   }
 
-  /** Forgets the samples and returns to the initial settings. */
+  /** Forgets the samples and returns to the settings the director was created with. */
   reset(): void {
     this.samples.length = 0;
     this.sinceChangeMs = 0;
     this.currentTier = this.ceiling;
-    this.currentScale = Math.max(this.options.minRenderScale, Math.min(this.options.maxRenderScale, resolveQuality(this.ceiling).renderScale));
+    this.currentScale = this.initialScale;
     this.currentSettings = resolveQuality(this.currentTier, { ...this.overrides, renderScale: this.currentScale });
   }
 

@@ -1,4 +1,3 @@
-import { hashString } from './2d/Random';
 import type { Input2D } from './2d/Input2D';
 
 /**
@@ -6,8 +5,9 @@ import type { Input2D } from './2d/Input2D';
  * job) drives a game for a number of fixed steps, every step's input and a state digest are stored,
  * and the run can be replayed later to prove the game still behaves identically.
  *
- * Digests are FNV-1a over a key-sorted serialization with numbers rounded to six decimals, so a
- * state that survives a JSON round trip digests the same.
+ * Digests are a 53-bit string hash over a key-sorted serialization with numbers rounded to six
+ * decimals, so a state that survives a JSON round trip digests the same and a mismatch is a real
+ * divergence rather than a collision.
  */
 export const PLAYTEST_FORMAT_VERSION = 1;
 
@@ -90,9 +90,27 @@ export function stableStringify(value: unknown): string {
   return walk(value);
 }
 
-/** 32-bit FNV-1a digest of a state snapshot. */
+/**
+ * 53-bit string hash (two interleaved 32-bit passes, as in cyrb53). A single 32-bit FNV digest
+ * collides every ~4 billion frames; this one keeps divergences of a day-long session apart and stays
+ * an exact JavaScript number.
+ */
+function hash53(text: string): number {
+  let h1 = 0xdeadbeef ^ text.length;
+  let h2 = 0x41c6ce57 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/** 53-bit digest of a state snapshot. */
 export function digestState(value: unknown): number {
-  return hashString(stableStringify(value));
+  return hash53(stableStringify(value));
 }
 
 export interface PlaytestRecorderOptions {
@@ -114,7 +132,8 @@ export class PlaytestRecorder {
 
   /** Captures the input, advances one step and stores both the input and the resulting digest. */
   step(): void {
-    const input = this.harness.captureInput();
+    // Stored as a copy: a harness that reuses one input object across frames cannot corrupt it.
+    const input = cloneSnapshot(this.harness.captureInput());
     this.harness.step();
     this.frames.push({ input, digest: digestState(this.harness.captureState()) });
   }
@@ -138,12 +157,31 @@ export class PlaytestRecorder {
   }
 }
 
+/** Deep copy of a JSON-like snapshot, so a recording never aliases live state. */
+function cloneSnapshot<T>(value: T): T {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value);
+    } catch {
+      // Functions, DOM nodes and other non-cloneable values fall through to the JSON copy.
+    }
+  }
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return value;
+  }
+}
+
 /** Replays a recording against a harness, comparing each frame's digest. */
 export function replayPlaytest(
   harness: PlaytestHarness,
   recording: PlaytestRecording,
   options: PlaytestReplayOptions = {},
 ): PlaytestReplayResult {
+  if (recording.version !== PLAYTEST_FORMAT_VERSION) {
+    throw new Error(`Unsupported playtest recording version ${recording.version}; expected ${PLAYTEST_FORMAT_VERSION}`);
+  }
   const stopOnDivergence = options.stopOnDivergence ?? true;
   let frames = 0;
   let divergedAt: number | null = null;

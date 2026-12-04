@@ -191,12 +191,13 @@ export class StreamingLoader {
     entry.cancelled = true;
     entry.reject(new StreamingCancelledError(key));
     this.cancelledCount++;
+    // Forget the key at once so the caller can queue it again; the old load finishes untracked.
+    if (this.known.get(key) === entry) this.known.delete(key);
 
     if (entry.state === 'queued') {
       const index = this.queued.indexOf(entry);
       if (index >= 0) this.queued.splice(index, 1);
       this.queuedBytes -= entry.bytes;
-      this.known.delete(key);
       this.markDone(entry.seq);
       this.emit();
       this.settle();
@@ -243,6 +244,8 @@ export class StreamingLoader {
   private pickNext(): Entry | null {
     let best: Entry | null = null;
     for (const entry of this.queued) {
+      // A cancelled key can be queued again while its old load is still in flight; it waits.
+      if (this.activeEntries.has(entry.key)) continue;
       if (!best || entry.priority > best.priority || (entry.priority === best.priority && entry.order < best.order)) {
         best = entry;
       }
@@ -280,11 +283,12 @@ export class StreamingLoader {
         },
       )
       .then(() => {
-        // The entry stays tracked until it settles, unless `dispose()` already dropped it.
-        if (this.activeEntries.delete(entry.key)) {
+        // Identity checks: a cancelled key may already have been queued again under the same name.
+        if (this.activeEntries.get(entry.key) === entry) {
+          this.activeEntries.delete(entry.key);
           this.activeBytes -= entry.bytes;
         }
-        this.known.delete(entry.key);
+        if (this.known.get(entry.key) === entry) this.known.delete(entry.key);
         this.markDone(entry.seq);
         this.emit();
         this.settle();

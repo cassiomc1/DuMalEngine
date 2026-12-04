@@ -1,3 +1,5 @@
+import type { Tilemap2D } from './2d/Tilemap2D';
+
 /**
  * Isometric tile world utilities: the diamond projection, painter's draw order, grid pathfinding and
  * trigger zones. The model follows Little Big Adventure 2's isometric renderer (`LIB386/3D`
@@ -254,7 +256,7 @@ export function findPath(grid: IsoWalkGrid, start: IsoCoord, goal: IsoCoord, opt
   return null;
 }
 
-/** Bresenham walk between two tiles; false when a walkable tile is not reachable in a straight line. */
+/** Bresenham walk between two tiles; false as soon as a traversed tile is not walkable. */
 export function lineOfSight(grid: IsoWalkGrid, from: IsoCoord, to: IsoCoord): boolean {
   let col = from.col;
   let row = from.row;
@@ -277,6 +279,36 @@ export function lineOfSight(grid: IsoWalkGrid, from: IsoCoord, to: IsoCoord): bo
       row += stepRow;
     }
   }
+}
+
+export interface TilemapWalkOptions {
+  /** Extra blocked tiles on top of the map's solid tiles (props, actors, doors). */
+  blocked?: (col: number, row: number) => boolean;
+  /** Terrain weight passed through to `findPath`; above 1 makes a tile more expensive. */
+  cost?: (col: number, row: number) => number;
+}
+
+/**
+ * Adapts a `Tilemap2D` into an `IsoWalkGrid` for `findPath`/`lineOfSight`. Row 0 stays the map's
+ * top row, one-way platforms count as walkable (an actor can stand on them) and tiles outside the
+ * map are unreachable.
+ */
+export function walkGridFromTilemap(map: Tilemap2D, options: TilemapWalkOptions = {}): IsoWalkGrid {
+  const cols = map.cols;
+  const rows = map.rows;
+  const grid: IsoWalkGrid = {
+    cols,
+    rows,
+    walkable: (col, row) =>
+      col >= 0 &&
+      row >= 0 &&
+      col < cols &&
+      row < rows &&
+      !map.isSolid(col, row) &&
+      !(options.blocked?.(col, row) ?? false),
+  };
+  if (options.cost) grid.cost = options.cost;
+  return grid;
 }
 
 export type ZoneShape = 'box' | 'diamond';
@@ -329,8 +361,11 @@ export class ZoneTracker {
   private readonly fired = new Set<string>();
 
   add(zone: TriggerZone): this {
+    const previous = this.zones.get(zone.id);
     this.zones.set(zone.id, { ...zone });
-    if (!this.occupants.has(zone.id)) this.occupants.set(zone.id, new Set());
+    // A redefined footprint invalidates the occupancy gathered from the old one.
+    if (!previous || !sameZone(previous, zone)) this.occupants.set(zone.id, new Set());
+    else if (!this.occupants.has(zone.id)) this.occupants.set(zone.id, new Set());
     return this;
   }
 
@@ -357,27 +392,40 @@ export class ZoneTracker {
   update(actors: readonly ZoneActor[]): ZoneEvent[] {
     const events: ZoneEvent[] = [];
     for (const zone of this.zones.values()) {
-      if (zone.enabled === false) continue;
       const occupants = this.occupants.get(zone.id) ?? new Set<string>();
       this.occupants.set(zone.id, occupants);
 
       for (const actor of actors) {
+        // Occupancy is tracked even while a zone is silent, so enabling it (or a spent one-shot)
+        // never reports an `enter` for an actor that was already standing there.
+        const silent = zone.enabled === false || (zone.once === true && this.fired.has(zone.id));
         const inside = zoneContains(zone, actor.col, actor.row);
         const wasInside = occupants.has(actor.id);
         if (inside && !wasInside) {
           occupants.add(actor.id);
-          if (zone.once && this.fired.has(zone.id)) continue;
+          if (silent) continue;
           if (zone.once) this.fired.add(zone.id);
           events.push({ type: 'enter', zoneId: zone.id, entityId: actor.id });
         } else if (inside && wasInside) {
-          events.push({ type: 'stay', zoneId: zone.id, entityId: actor.id });
+          if (!silent) events.push({ type: 'stay', zoneId: zone.id, entityId: actor.id });
         } else if (!inside && wasInside) {
           occupants.delete(actor.id);
-          if (zone.once && this.fired.has(zone.id)) continue;
-          events.push({ type: 'exit', zoneId: zone.id, entityId: actor.id });
+          if (!silent) events.push({ type: 'exit', zoneId: zone.id, entityId: actor.id });
         }
       }
     }
     return events;
   }
+}
+
+/** Two zone definitions cover the same tiles with the same triggers. */
+function sameZone(a: TriggerZone, b: TriggerZone): boolean {
+  return (
+    a.shape === b.shape &&
+    a.col === b.col &&
+    a.row === b.row &&
+    (a.cols ?? 1) === (b.cols ?? 1) &&
+    (a.rows ?? 1) === (b.rows ?? 1) &&
+    (a.once ?? false) === (b.once ?? false)
+  );
 }
