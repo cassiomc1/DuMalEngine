@@ -213,12 +213,16 @@ describe('DuMalEngine MCP Server', () => {
     const first = new WebSocket(studioUrl(bridge));
     await opened(first);
     await vi.waitFor(() => expect(bridge.isStudioConnected()).toBe(true));
-    const pending = bridge.sendCommand('get_scene_state', {}, 5000);
+    // Settle the rejection as soon as it happens: it can fire before `second` reports open.
+    const pending = bridge.sendCommand('get_scene_state', {}, 5000).then(
+      () => null,
+      (err: Error) => err
+    );
     const firstClosed = closedCode(first);
 
     const second = new WebSocket(studioUrl(bridge));
     await opened(second);
-    await expect(pending).rejects.toThrow('replaced');
+    expect((await pending)?.message).toMatch('replaced');
     expect(await firstClosed).toBe(4409);
 
     echoCommands(second);
