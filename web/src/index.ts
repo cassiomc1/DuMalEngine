@@ -339,4 +339,21 @@ export type {
   WeaponSpread,
 } from './engine/WeaponSystem';
 
+// Core utilities — Result helpers, scoped logging & frame-time monitoring
+export {
+  ok as resultOk,
+  err as resultErr,
+  map as mapResult,
+  flatMap as flatMapResult,
+  unwrap as unwrapResult,
+  unwrapOr as unwrapResultOr,
+  tryCatch,
+  tryCatchAsync,
+} from './engine/Result';
+export type { Result } from './engine/Result';
 
+export { createLogger, setGlobalLogLevel, getGlobalLogLevel } from './engine/Logger';
+export type { Logger, LogLevel } from './engine/Logger';
+
+export { PerformanceMonitor } from './engine/PerformanceMonitor';
+export type { PerformanceStats } from './engine/PerformanceMonitor';
