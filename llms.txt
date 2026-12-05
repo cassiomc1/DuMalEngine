@@ -1,0 +1,23 @@
+# DuMalEngine
+
+> Unified 2D + 3D AI-First Game Engine with 24 subsystems, 27 MCP tools, Headless Node Runtime, HTTP REST + OpenAPI 3.1 API, Universal CLI (`dumal`), and Colab H100 Path-Tracing.
+
+## Entry Points for AI Agents
+- Agent Guide: AGENTS.md
+- Full Docs: README.md
+- TypeScript SDK Exports (24 subsystems): web/src/index.ts
+- MCP Server (stdio, 27 tools, auto-headless fallback): mcp-server/src/server.ts
+- HTTP REST + OpenAPI 3.1 + Studio WebSocket Bridge: mcp-server/src/bridge.ts
+- Universal CLI (`dumal`): mcp-server/src/cli.ts
+- Pure-Node Headless Engine: mcp-server/src/headlessEngine.ts
+
+## Key AI-First Subsystems
+- SceneBlueprint & SceneHistory: web/src/engine/SceneBlueprint.ts
+- SpatialOracle & Scene QA Auditor: web/src/engine/SpatialOracle.ts
+- EventBus: web/src/engine/EventBus.ts
+- GameRulesEngine: web/src/engine/GameRulesEngine.ts
+- ProceduralAudio: web/src/engine/ProceduralAudio.ts
+- ProceduralWorldGen (5 archetypes): web/src/engine/ProceduralWorldGen.ts
+- NPCBrain (Behavior Tree + 3D Perception): web/src/engine/NPCBrain.ts
+- CinematicDirector (multi-shot + dolly_zoom): web/src/engine/CinematicDirector.ts
+- GameExporter (standalone playable HTML5 3D game): web/src/engine/GameExporter.ts
