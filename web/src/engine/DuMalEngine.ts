@@ -235,6 +235,9 @@ export class DuMalEngine {
   }
 
   resetDemoWorld(): void {
+    for (const mixer of this.mixers) {
+      mixer.stopAllAction();
+    }
     this.mixers.length = 0;
     this.world.clear();
     buildDemoWorld(this.world);
@@ -243,6 +246,36 @@ export class DuMalEngine {
     this.camera.position.set(12, 6.5, 16);
     this.cameraController.setTarget(0.5, 2.2, -1.5);
     this.notifyWorldChanged();
+  }
+
+  /**
+   * Deterministically advances the 3D simulation by `frames` fixed steps (`dt` seconds each)
+   * and renders the final frame. Useful for AI agents, headless playtests, and verification.
+   */
+  step(frames = 1, dt = 1 / 60): { elapsedTime: number; framesStepped: number } {
+    const count = Math.max(0, Math.min(600, Math.round(frames)));
+    const safeDt = Math.min(Math.max(dt, 0.0001), 0.1);
+    for (let i = 0; i < count; i++) {
+      this.elapsedTime += safeDt;
+      this.lastFrameMs = safeDt * 1000;
+      this.cameraController.update(safeDt);
+      this.flashlight.update(this.camera);
+      this.atmosphere.update(this.elapsedTime, this.camera.position);
+      this.world.update(safeDt, this.elapsedTime);
+
+      for (let m = this.mixers.length - 1; m >= 0; m--) {
+        const mixer = this.mixers[m];
+        const root = mixer.getRoot() as THREE.Object3D;
+        if (root.parent === null) {
+          this.mixers.splice(m, 1);
+          mixer.stopAllAction();
+          continue;
+        }
+        mixer.update(safeDt);
+      }
+    }
+    this.renderer.render(this.scene, this.camera);
+    return { elapsedTime: this.elapsedTime, framesStepped: count };
   }
 
   onStats(listener: (stats: EngineStats) => void): () => void {
@@ -360,6 +393,16 @@ export class DuMalEngine {
     this.flashlight.dispose();
     this.atmosphere.dispose();
     this.normalOverrideMaterial.dispose();
+    this.gridHelper.geometry.dispose();
+    const gridMat = this.gridHelper.material;
+    if (Array.isArray(gridMat)) gridMat.forEach((m) => m.dispose());
+    else gridMat.dispose();
+    this.showBounds = false;
+    this.rebuildBoundsHelpers();
+    for (const mixer of this.mixers) {
+      mixer.stopAllAction();
+    }
+    this.mixers.length = 0;
     this.world.clear();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

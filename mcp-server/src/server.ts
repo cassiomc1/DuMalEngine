@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ATMOSPHERE_PRESETS, DuMalSceneStore, inspectBinaryAsset, type SceneSnapshot } from './state.js';
 import type { StudioBridgeServer } from './bridge.js';
-import { ColabH100Client, saveBase64Image } from './colabClient.js';
+import { ColabH100Client, saveBase64Image, saveOutputText } from './colabClient.js';
 
 export interface CreateServerDeps {
   store: DuMalSceneStore;
@@ -153,7 +153,8 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     'dumal_update_entity',
     {
       title: 'Update entity',
-      description: 'Update transform, color, or visibility of an existing DuMalEngine entity by entityId or name.',
+      description:
+        'Update transform, PBR material properties (color, emissive, roughness, metalness), light intensity, or visibility of an existing DuMalEngine entity by entityId or name.',
       inputSchema: {
         entityId: z.string().optional(),
         name: z.string().optional(),
@@ -161,6 +162,11 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
         rotation: vec3Tuple.optional(),
         scale: vec3Tuple.optional(),
         color: z.string().optional(),
+        emissive: z.string().optional(),
+        emissiveIntensity: z.number().optional(),
+        roughness: z.number().min(0).max(1).optional(),
+        metalness: z.number().min(0).max(1).optional(),
+        intensity: z.number().optional().describe('Updated light intensity for light entities'),
         visible: z.boolean().optional(),
       },
       annotations: SETTING,
@@ -504,6 +510,349 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     }
   );
 
+  // 18. Apply declarative SceneBlueprint (atomic multi-entity level/prefab builder)
+  server.registerTool(
+    'dumal_apply_blueprint',
+    {
+      title: 'Apply scene blueprint',
+      description:
+        'Atomically build a multi-entity 3D scene or compound prefab from a declarative SceneBlueprint JSON (supports box, sphere, cylinder, cone, plane, torus, capsule, ring, point_light, spot_light, nested group children, PBR materials, declarative behaviors like spin/float/orbit/patrol/pendulum/flicker/pulse, plus optional atmosphere & camera). Automatically records an undo checkpoint.',
+      inputSchema: {
+        blueprint: z.object({
+          version: z.number().int().optional().default(1),
+          name: z.string().optional(),
+          description: z.string().optional(),
+          atmosphere: z
+            .object({
+              preset: z
+                .enum(['bright_falls_dusk', 'cauldron_lake_night', 'american_nightmare_desert', 'overcast_mist', 'noon_clear'])
+                .optional(),
+              sunElevation: z.number().min(-20).max(80).optional(),
+              sunAzimuth: z.number().min(0).max(360).optional(),
+              fogDensity: z.number().min(0).max(0.1).optional(),
+              fogColor: z.string().optional(),
+              cloudiness: z.number().min(0).max(1).optional(),
+              starIntensity: z.number().min(0).max(1).optional(),
+              exposure: z.number().min(0.2).max(3).optional(),
+            })
+            .optional(),
+          camera: z
+            .object({
+              position: vec3Tuple.optional(),
+              target: vec3Tuple.optional(),
+              fov: z.number().min(20).max(120).optional(),
+              mode: z.enum(['orbit', 'free']).optional(),
+            })
+            .optional(),
+          entities: z.array(z.record(z.unknown())).describe('Array of BlueprintNode definitions'),
+        }),
+        clearExisting: z.boolean().optional().default(false).describe('If true, clears the current scene before applying'),
+        clearTags: z.array(z.string()).optional().describe('Optional tags to clear before applying'),
+        offset: vec3Tuple.optional().describe('Optional [x, y, z] world offset applied to every top-level entity'),
+      },
+      annotations: MUTATES,
+    },
+    async (params) => {
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('apply_blueprint', params as unknown as Record<string, unknown>, 12000);
+        await resyncFromStudio();
+        return { content: [text({ studioSynced: true, ...(result as Record<string, unknown>) })] };
+      }
+      // Headless fallback: apply top-level entities into the store
+      if (params.clearExisting) store.resetDemo();
+      const offset = params.offset ?? [0, 0, 0];
+      const spawned: Array<{ id: string; name: string }> = [];
+      for (const raw of params.blueprint.entities) {
+        const name = String(raw.name ?? 'BlueprintEntity');
+        const kind = String(raw.kind ?? 'box');
+        const pos = Array.isArray(raw.position) ? (raw.position as [number, number, number]) : [0, 0, 0];
+        const validKind = (['box', 'sphere', 'cylinder', 'cone', 'plane', 'point_light', 'spot_light'] as const).includes(
+          kind as 'box'
+        )
+          ? (kind as 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'point_light' | 'spot_light')
+          : 'box';
+        spawned.push(
+          store.spawnEntity({
+            name,
+            kind: validKind,
+            position: [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]],
+            rotation: Array.isArray(raw.rotation) ? (raw.rotation as [number, number, number]) : undefined,
+            scale: Array.isArray(raw.scale) ? (raw.scale as [number, number, number]) : undefined,
+          })
+        );
+      }
+      if (params.blueprint.atmosphere) store.setAtmosphere(params.blueprint.atmosphere);
+      if (params.blueprint.camera) store.setCamera(params.blueprint.camera);
+      return { content: [text({ studioSynced: false, spawned, count: spawned.length })] };
+    }
+  );
+
+  // 19. Export live scene as portable SceneBlueprint JSON
+  server.registerTool(
+    'dumal_export_blueprint',
+    {
+      title: 'Export scene blueprint',
+      description: 'Export the live DuMalEngine 3D world into a portable SceneBlueprint JSON document.',
+      inputSchema: {
+        name: z.string().optional(),
+        description: z.string().optional(),
+        excludeTags: z.array(z.string()).optional(),
+      },
+      annotations: READ_ONLY,
+    },
+    async (params) => {
+      const blueprint = await requireStudio().sendCommand('export_blueprint', params);
+      return { content: [text(blueprint)] };
+    }
+  );
+
+  // 20. Spatial intelligence & automated scene QA
+  server.registerTool(
+    'dumal_spatial_query',
+    {
+      title: 'Spatial query & scene QA audit',
+      description:
+        'Give the agent 3D spatial perception: raycast, find nearby entities, check line_of_sight, snap_to_ground, or run audit_scene to detect floating objects, overlapping bounding boxes, and duplicate names with a 0-100 QA score.',
+      inputSchema: {
+        query: z.enum(['raycast', 'nearby', 'line_of_sight', 'snap_to_ground', 'audit_scene']),
+        origin: vec3Tuple.optional().describe('Ray origin [x, y, z] for raycast'),
+        direction: vec3Tuple.optional().describe('Ray direction [dx, dy, dz] for raycast'),
+        maxDistance: z.number().positive().optional(),
+        center: vec3Tuple.optional().describe('Center [x, y, z] for nearby'),
+        radius: z.number().positive().optional().describe('Search radius for nearby'),
+        tag: z.string().optional().describe('Optional tag filter for nearby'),
+        from: vec3Tuple.optional().describe('Start point [x, y, z] for line_of_sight'),
+        to: vec3Tuple.optional().describe('End point [x, y, z] for line_of_sight'),
+        entityId: z.string().optional().describe('Entity ID for snap_to_ground'),
+        name: z.string().optional().describe('Entity name for snap_to_ground'),
+        groundY: z.number().optional().describe('Ground plane Y height (default 0)'),
+        floatingThreshold: z.number().positive().optional(),
+        overlapTolerance: z.number().positive().optional(),
+        ignoreTags: z.array(z.string()).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('spatial_query', params);
+      if (params.query === 'snap_to_ground') {
+        await resyncFromStudio();
+      }
+      return { content: [text(result)] };
+    }
+  );
+
+  // 21. Transactional scene checkpoints, undo & redo
+  server.registerTool(
+    'dumal_scene_checkpoint',
+    {
+      title: 'Scene checkpoints & undo/redo',
+      description:
+        'Save or restore named scene checkpoints, list checkpoints, or undo/redo previous blueprint changes so agents can iterate boldly without losing work.',
+      inputSchema: {
+        op: z.enum(['save', 'restore', 'list', 'undo', 'redo']),
+        name: z.string().optional().describe('Checkpoint name for save/restore'),
+      },
+      annotations: MUTATES,
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('scene_checkpoint', params);
+      if (params.op === 'restore' || params.op === 'undo' || params.op === 'redo') {
+        await resyncFromStudio();
+      }
+      return { content: [text(result)] };
+    }
+  );
+
+  // 22. Deterministic 3D simulation stepping
+  server.registerTool(
+    'dumal_step_simulation',
+    {
+      title: 'Step 3D simulation',
+      description:
+        'Advance the 3D DuMalEngine ECS simulation deterministically by N fixed frames (1/60s default) so agents can test patrols, animations, and dynamic behaviors.',
+      inputSchema: {
+        frames: z.number().int().min(1).max(600).optional().default(30),
+        dt: z.number().min(0.001).max(0.1).optional().default(1 / 60),
+      },
+      annotations: MUTATES,
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('step_simulation', params);
+      return { content: [text(result)] };
+    }
+  );
+
+  // 23. Procedural Web Audio SFX trigger
+  server.registerTool(
+    'dumal_play_sfx',
+    {
+      title: 'Play procedural SFX',
+      description:
+        'Synthesize and play a procedural sound effect in Studio using a built-in preset (footstep, gunshot, impact, pickup, door, alarm, thunder, heartbeat, ui_click, explosion, jump, win) or a custom synth patch.',
+      inputSchema: {
+        preset: z
+          .enum([
+            'footstep',
+            'gunshot',
+            'impact',
+            'pickup',
+            'door',
+            'alarm',
+            'thunder',
+            'heartbeat',
+            'ui_click',
+            'explosion',
+            'jump',
+            'win',
+          ])
+          .optional(),
+        volume: z.number().min(0).max(1).optional().default(0.8),
+        patch: z
+          .object({
+            wave: z.enum(['sine', 'square', 'sawtooth', 'triangle']).optional(),
+            freqStart: z.number().min(20).max(12000),
+            freqEnd: z.number().min(20).max(12000),
+            duration: z.number().min(0.02).max(4),
+            gain: z.number().min(0).max(1).optional(),
+            noiseMix: z.number().min(0).max(1).optional(),
+            filterCutoff: z.number().min(80).max(16000).optional(),
+          })
+          .optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('play_sfx', params);
+      return { content: [text(result)] };
+    }
+  );
+
+  // 24. Batch multiple Studio commands in one round-trip
+  server.registerTool(
+    'dumal_batch_commands',
+    {
+      title: 'Batch Studio commands',
+      description:
+        'Execute up to 50 Studio bridge commands sequentially in a single round-trip (e.g. spawn multiple entities, adjust atmosphere, position camera, and run spatial audit).',
+      inputSchema: {
+        commands: z
+          .array(
+            z.object({
+              action: z.string(),
+              params: z.record(z.unknown()).optional(),
+            })
+          )
+          .min(1)
+          .max(50),
+      },
+      annotations: MUTATES,
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('batch_commands', params, 15000);
+      await resyncFromStudio();
+      return { content: [text(result)] };
+    }
+  );
+
+  // 25. One-shot Seeded Procedural 3D World Generator
+  server.registerTool(
+    'dumal_generate_world',
+    {
+      title: 'Generate playable 3D world',
+      description:
+        'Synthesize a complete, deterministic, playable 3D world in one call from 5 archetypes (haunted_highway, cyberpunk_alley, horror_dungeon, sci_fi_arena, forest_outpost) — complete with architecture, dynamic lighting, patrolling hazards, collectibles, atmosphere, camera framing, and undo checkpoint.',
+      inputSchema: {
+        archetype: z.enum(['haunted_highway', 'cyberpunk_alley', 'horror_dungeon', 'sci_fi_arena', 'forest_outpost']),
+        seed: z.string().optional().default('dumal-001').describe('Deterministic PRNG seed'),
+        density: z.number().min(0.5).max(2.0).optional().default(1.0).describe('Prop density multiplier'),
+        difficulty: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional().default(2),
+        clearExisting: z.boolean().optional().default(true),
+      },
+      annotations: MUTATES,
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('generate_world', params, 12000);
+      await resyncFromStudio();
+      return { content: [text({ studioSynced: true, ...(result as Record<string, unknown>) })] };
+    }
+  );
+
+  // 26. Cinematic Camera Director & Multi-Shot Sequencer
+  server.registerTool(
+    'dumal_direct_cinematic',
+    {
+      title: 'Direct cinematic camera shot',
+      description:
+        'Evaluate and apply a Hollywood-style multi-shot camera sequence (static_cut, dolly, orbit_shot, handheld, or Vertigo dolly_zoom) at timestamp `atTime` so agents can shoot trailers and multi-angle storyboards.',
+      inputSchema: {
+        shots: z
+          .array(
+            z.object({
+              id: z.string(),
+              kind: z.enum(['static_cut', 'dolly', 'orbit_shot', 'handheld', 'dolly_zoom']),
+              duration: z.number().positive(),
+              from: vec3Tuple,
+              to: vec3Tuple.optional(),
+              target: vec3Tuple.optional(),
+              targetEntityName: z.string().optional(),
+              fovStart: z.number().min(20).max(115).optional(),
+              fovEnd: z.number().min(20).max(115).optional(),
+              orbitRadius: z.number().positive().optional(),
+              orbitSpeed: z.number().optional(),
+              orbitHeight: z.number().optional(),
+              shakeAmplitude: z.number().min(0).max(2).optional(),
+              shakeFrequency: z.number().positive().optional(),
+            })
+          )
+          .min(1),
+        atTime: z.number().min(0).optional().default(0).describe('Timestamp in seconds to evaluate and render'),
+      },
+      annotations: SETTING,
+    },
+    async (params) => {
+      const result = await requireStudio().sendCommand('direct_cinematic', params);
+      return { content: [text(result)] };
+    }
+  );
+
+  // 27. Export live 3D scene as a standalone, zero-build playable HTML5 game
+  server.registerTool(
+    'dumal_export_playable_game',
+    {
+      title: 'Export standalone playable HTML5 game',
+      description:
+        'Compile the current DuMalEngine 3D world into a single self-contained playable HTML5 Three.js game (with WASD + mouse-look controls, animated behaviors, HUD, collectibles/hazards, and procedural Web Audio SFX) and save it inside DUMAL_OUTPUT_ROOT.',
+      inputSchema: {
+        title: z.string().optional().default('DuMalEngine Playable Build'),
+        subtitle: z.string().optional(),
+        spawnPoint: vec3Tuple.optional(),
+        playerSpeed: z.number().min(1).max(30).optional().default(7.5),
+        outputPath: z.string().optional().default('playable-game.html').describe('Filename inside DUMAL_OUTPUT_ROOT'),
+      },
+      annotations: MUTATES,
+    },
+    async ({ title, subtitle, spawnPoint, playerSpeed, outputPath }) => {
+      const exported = (await requireStudio().sendCommand('export_playable_game', {
+        title,
+        subtitle,
+        spawnPoint,
+        playerSpeed,
+      })) as { title: string; entityCount: number; bytes: number; html: string };
+      const savedPath = saveOutputText(outputPath, exported.html);
+      return {
+        content: [
+          text({
+            status: 'exported',
+            title: exported.title,
+            entityCount: exported.entityCount,
+            bytes: exported.bytes,
+            savedPath,
+          }),
+        ],
+      };
+    }
+  );
+
   // MCP Resources
   server.resource('scene-state', 'dumal://scene/state', async (uri) => {
     const { snapshot } = await syncAndGetSnapshot();
@@ -538,6 +887,56 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
             configured: colab.isConfigured(),
             config: colab.getConfig(),
             studioConnected: bridge.isStudioConnected(),
+          },
+          null,
+          2
+        ),
+      },
+    ],
+  }));
+
+  server.resource('engine-capabilities', 'dumal://engine/capabilities', async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: 'application/json',
+        text: JSON.stringify(
+          {
+            engine: 'DuMalEngine',
+            version: MCP_SERVER_VERSION,
+            subsystems: 24,
+            worldArchetypes: ['haunted_highway', 'cyberpunk_alley', 'horror_dungeon', 'sci_fi_arena', 'forest_outpost'],
+            cameraShotKinds: ['static_cut', 'dolly', 'orbit_shot', 'handheld', 'dolly_zoom'],
+            blueprintPrimitives: [
+              'box',
+              'sphere',
+              'cylinder',
+              'cone',
+              'plane',
+              'torus',
+              'capsule',
+              'ring',
+              'point_light',
+              'spot_light',
+              'group',
+            ],
+            declarativeBehaviors: ['spin', 'float', 'orbit', 'patrol', 'pendulum', 'flicker', 'pulse'],
+            spatialQueries: ['raycast', 'nearby', 'line_of_sight', 'snap_to_ground', 'audit_scene'],
+            sfxPresets: [
+              'footstep',
+              'gunshot',
+              'impact',
+              'pickup',
+              'door',
+              'alarm',
+              'thunder',
+              'heartbeat',
+              'ui_click',
+              'explosion',
+              'jump',
+              'win',
+            ],
+            atmospherePresets: Object.keys(ATMOSPHERE_PRESETS),
           },
           null,
           2
@@ -588,6 +987,31 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
 2. Drive the game with dumal_send_input (hold "right" with down=true, tap "jump", release with down=false) and dumal_step_game to let motion and collisions resolve.
 3. After each meaningful step call dumal_get_game_state and dumal_capture_viewport to check the player position, fuel count and the frame.
 4. Report what you observed, including the final game state.`,
+          },
+        },
+      ],
+    })
+  );
+
+  server.prompt(
+    'build_playable_level',
+    'Design, build, spatially audit, visually verify, and checkpoint a playable 3D level in DuMalEngine.',
+    {
+      concept: z.string().describe('Game level concept, e.g. "abandoned neon gas station ambush at night"'),
+    },
+    async ({ concept }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `You are an autonomous Game Architect building a 3D level in DuMalEngine. Concept: "${concept}".
+1. Save a safety checkpoint with dumal_scene_checkpoint (op: "save", name: "before-level").
+2. Compose a rich SceneBlueprint JSON with environment architecture, dramatic lighting (point_light/spot_light with flicker/pulse), patrolling or floating hazards/pickups, and a fitting atmosphere preset + camera framing.
+3. Apply it atomically with dumal_apply_blueprint (clearExisting: true).
+4. Run dumal_spatial_query (query: "audit_scene") to inspect floating objects, overlapping bounding boxes, and duplicate names. Fix any floating props using query: "snap_to_ground" or dumal_update_entity.
+5. Call dumal_step_simulation (frames: 30) to verify dynamic behaviors and call dumal_capture_viewport to visually critique composition, lighting, and readability.
+6. Iterate until the audit score is >= 95 and the viewport looks cinematic, then save a final checkpoint ("level-final") and optionally export the blueprint with dumal_export_blueprint.`,
           },
         },
       ],

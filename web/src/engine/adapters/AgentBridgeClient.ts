@@ -2,6 +2,24 @@ import * as THREE from 'three';
 import type { DuMalEngine, RenderDebugMode } from '../DuMalEngine';
 import type { Game2D } from '../2d/Game2D';
 import { serializeDuMalScene } from './ColabH100Adapter';
+import {
+  SceneHistory,
+  applySceneBlueprint,
+  exportSceneBlueprint,
+  type SceneBlueprint,
+  type Vec3Tuple,
+} from '../SceneBlueprint';
+import {
+  auditScene,
+  hasLineOfSight,
+  queryNearby,
+  raycastWorld,
+  snapEntityToGround,
+} from '../SpatialOracle';
+import { ProceduralAudio, SFX_PRESETS, type SfxPresetName, type SynthPatch } from '../ProceduralAudio';
+import { WORLD_ARCHETYPES, generateProceduralWorld, type WorldArchetype } from '../ProceduralWorldGen';
+import { CinematicDirector, type CameraShot } from '../CinematicDirector';
+import { exportPlayableHtmlGame } from '../GameExporter';
 
 export interface AgentCommandMessage {
   id: string;
@@ -100,6 +118,8 @@ export class AgentBridgeClient {
   private shouldReconnect = false;
   private connected = false;
   private studio: StudioModeHooks | null = null;
+  private readonly history = new SceneHistory();
+  private readonly audio = new ProceduralAudio();
   private statusListeners: Array<(connected: boolean, message: string) => void> = [];
 
   constructor(engine: DuMalEngine, url = 'ws://127.0.0.1:4173/ws/studio') {
@@ -159,7 +179,15 @@ export class AgentBridgeClient {
         try {
           const msg = JSON.parse(String(event.data)) as AgentCommandMessage;
           const result = await this.handleCommand(msg);
-          if (msg.action === 'spawn_entity' || msg.action === 'update_entity' || msg.action === 'remove_entity') {
+          if (
+            msg.action === 'spawn_entity' ||
+            msg.action === 'update_entity' ||
+            msg.action === 'remove_entity' ||
+            msg.action === 'apply_blueprint' ||
+            msg.action === 'scene_checkpoint' ||
+            msg.action === 'batch_commands' ||
+            msg.action === 'generate_world'
+          ) {
             this.engine.notifyWorldChanged();
           }
           if (ws.readyState === WebSocket.OPEN) {
@@ -260,7 +288,8 @@ export class AgentBridgeClient {
             kind === 'spot_light'
               ? new THREE.SpotLight(color, intensity, distance, Math.PI / 4, 0.5)
               : new THREE.PointLight(color, intensity, distance);
-          light.position.set(pos[0], pos[1], pos[2]);
+          // Keep light at local origin inside holder so transform.position is not applied twice
+          light.position.set(0, 0, 0);
           light.castShadow = true;
 
           const holder = new THREE.Group();
@@ -366,9 +395,24 @@ export class AgentBridgeClient {
         if (typeof p.visible === 'boolean') {
           this.engine.world.setEntityVisible(entity.id, p.visible);
         }
-        if (typeof p.color === 'string' && entity.components.object3D instanceof THREE.Mesh) {
-          const mat = entity.components.object3D.material as THREE.MeshStandardMaterial;
-          mat.color?.set(p.color);
+        if (entity.components.object3D) {
+          entity.components.object3D.traverse((child) => {
+            if (child instanceof THREE.Mesh && child.material && !Array.isArray(child.material)) {
+              const mat = child.material as THREE.MeshStandardMaterial;
+              if (typeof p.color === 'string') mat.color?.set(p.color);
+              if (typeof p.emissive === 'string') mat.emissive?.set(p.emissive);
+              if (typeof p.emissiveIntensity === 'number') mat.emissiveIntensity = p.emissiveIntensity;
+              if (typeof p.roughness === 'number') mat.roughness = p.roughness;
+              if (typeof p.metalness === 'number') mat.metalness = p.metalness;
+            }
+          });
+        }
+        if (entity.components.light) {
+          if (typeof p.color === 'string') entity.components.light.light.color.set(p.color);
+          if (typeof p.intensity === 'number') {
+            entity.components.light.light.intensity = p.intensity;
+            entity.components.light.baseIntensity = p.intensity;
+          }
         }
         return { entityId: entity.id, name: entity.name, updated: true };
       }
@@ -492,6 +536,251 @@ export class AgentBridgeClient {
         return this.studioModeState();
       }
 
+      case 'apply_blueprint': {
+        const blueprint = p.blueprint as SceneBlueprint | undefined;
+        if (!blueprint || !Array.isArray(blueprint.entities)) {
+          throw new Error('apply_blueprint requires a blueprint with an entities array');
+        }
+        this.history.pushUndo(this.engine.world, blueprint.name ?? 'before-blueprint');
+        const result = applySceneBlueprint(this.engine.world, blueprint, {
+          clearExisting: p.clearExisting === true,
+          clearTags: Array.isArray(p.clearTags) ? (p.clearTags as string[]) : undefined,
+          extraTags: ['agent'],
+          offset: Array.isArray(p.offset) ? (p.offset as Vec3Tuple) : undefined,
+        });
+        if (blueprint.atmosphere) {
+          if (blueprint.atmosphere.preset) {
+            this.engine.applyAmbiancePreset(blueprint.atmosphere.preset);
+          }
+          const { preset: _ignored, ...rest } = blueprint.atmosphere;
+          if (Object.keys(rest).length > 0) {
+            this.engine.updateAmbiance(rest);
+          }
+        }
+        if (blueprint.camera) {
+          if (blueprint.camera.mode) this.engine.setCameraMode(blueprint.camera.mode);
+          if (blueprint.camera.position) {
+            this.engine.camera.position.set(...blueprint.camera.position);
+          }
+          if (blueprint.camera.target) {
+            this.engine.cameraController.setTarget(...blueprint.camera.target);
+          }
+          if (typeof blueprint.camera.fov === 'number') {
+            this.engine.camera.fov = blueprint.camera.fov;
+            this.engine.camera.updateProjectionMatrix();
+          }
+        }
+        return {
+          ...result,
+          totalEntities: this.engine.world.count,
+          canUndo: this.history.canUndo,
+        };
+      }
+
+      case 'export_blueprint': {
+        return exportSceneBlueprint(this.engine.world, {
+          name: typeof p.name === 'string' ? p.name : undefined,
+          description: typeof p.description === 'string' ? p.description : undefined,
+          excludeTags: Array.isArray(p.excludeTags) ? (p.excludeTags as string[]) : undefined,
+        });
+      }
+
+      case 'spatial_query': {
+        const query = String(p.query ?? 'audit_scene');
+        switch (query) {
+          case 'raycast': {
+            const origin = p.origin as Vec3Tuple | undefined;
+            const direction = p.direction as Vec3Tuple | undefined;
+            if (!Array.isArray(origin) || !Array.isArray(direction)) {
+              throw new Error('raycast requires origin and direction [x, y, z]');
+            }
+            return {
+              hit: raycastWorld(this.engine.world, origin, direction, {
+                maxDistance: typeof p.maxDistance === 'number' ? p.maxDistance : undefined,
+                ignoreTags: Array.isArray(p.ignoreTags) ? (p.ignoreTags as string[]) : undefined,
+              }),
+            };
+          }
+          case 'nearby': {
+            const center = p.center as Vec3Tuple | undefined;
+            const radius = Number(p.radius ?? 10);
+            if (!Array.isArray(center)) throw new Error('nearby requires center [x, y, z]');
+            return {
+              entities: queryNearby(this.engine.world, center, radius, {
+                tag: typeof p.tag === 'string' ? p.tag : undefined,
+              }),
+            };
+          }
+          case 'line_of_sight': {
+            const from = p.from as Vec3Tuple | undefined;
+            const to = p.to as Vec3Tuple | undefined;
+            if (!Array.isArray(from) || !Array.isArray(to)) {
+              throw new Error('line_of_sight requires from and to [x, y, z]');
+            }
+            return hasLineOfSight(this.engine.world, from, to, {
+              ignoreTags: Array.isArray(p.ignoreTags) ? (p.ignoreTags as string[]) : undefined,
+            });
+          }
+          case 'snap_to_ground': {
+            const targetId = p.entityId !== undefined ? Number(p.entityId) : undefined;
+            const targetName = typeof p.name === 'string' ? p.name : undefined;
+            const entity =
+              targetId !== undefined
+                ? this.engine.world.getEntity(targetId)
+                : targetName
+                  ? this.engine.world.getEntityByName(targetName)
+                  : undefined;
+            if (!entity) throw new Error('Entity not found for snap_to_ground');
+            const groundY = typeof p.groundY === 'number' ? p.groundY : 0;
+            return snapEntityToGround(this.engine.world, entity.id, groundY);
+          }
+          case 'audit_scene':
+          default:
+            return auditScene(this.engine.world, {
+              groundY: typeof p.groundY === 'number' ? p.groundY : 0,
+              floatingThreshold: typeof p.floatingThreshold === 'number' ? p.floatingThreshold : undefined,
+              overlapTolerance: typeof p.overlapTolerance === 'number' ? p.overlapTolerance : undefined,
+            });
+        }
+      }
+
+      case 'scene_checkpoint': {
+        const op = String(p.op ?? 'list');
+        switch (op) {
+          case 'save': {
+            const name = String(p.name ?? `checkpoint-${Date.now()}`);
+            return { saved: this.history.saveCheckpoint(name, this.engine.world) };
+          }
+          case 'restore': {
+            const name = String(p.name ?? '');
+            const restored = this.history.restoreCheckpoint(name, this.engine.world);
+            if (!restored) throw new Error(`Checkpoint "${name}" not found`);
+            return { restored: true, name, totalEntities: this.engine.world.count };
+          }
+          case 'undo':
+            return { undone: this.history.undo(this.engine.world), totalEntities: this.engine.world.count };
+          case 'redo':
+            return { redone: this.history.redo(this.engine.world), totalEntities: this.engine.world.count };
+          case 'list':
+          default:
+            return {
+              checkpoints: this.history.listCheckpoints(),
+              canUndo: this.history.canUndo,
+              canRedo: this.history.canRedo,
+              undoDepth: this.history.undoDepth,
+              redoDepth: this.history.redoDepth,
+            };
+        }
+      }
+
+      case 'step_simulation': {
+        const frames = this.frameCount(p.frames, 1);
+        const dt = typeof p.dt === 'number' && Number.isFinite(p.dt) ? p.dt : 1 / 60;
+        const stepped = this.engine.step(frames, dt);
+        return { ...stepped, stats: this.engine.getStats() };
+      }
+
+      case 'play_sfx': {
+        const volume = typeof p.volume === 'number' ? p.volume : 1;
+        if (typeof p.preset === 'string' && p.preset in SFX_PRESETS) {
+          return this.audio.playPreset(p.preset as SfxPresetName, volume);
+        }
+        if (p.patch && typeof p.patch === 'object') {
+          return this.audio.playPatch(p.patch as SynthPatch, 'custom', volume);
+        }
+        throw new Error(`Unknown SFX preset. Available: ${Object.keys(SFX_PRESETS).join(', ')}`);
+      }
+
+      case 'batch_commands': {
+        const commands = Array.isArray(p.commands)
+          ? (p.commands as Array<{ action: string; params?: Record<string, unknown> }>)
+          : [];
+        if (commands.length === 0) return { results: [] };
+        if (commands.length > 50) throw new Error('batch_commands supports at most 50 commands per call');
+        const results: Array<{ action: string; ok: boolean; result?: unknown; error?: string }> = [];
+        for (const cmd of commands) {
+          if (cmd.action === 'batch_commands') {
+            results.push({ action: cmd.action, ok: false, error: 'Nested batch_commands are not allowed' });
+            continue;
+          }
+          try {
+            const res = await this.handleCommand({ id: `${msg.id}:${results.length}`, action: cmd.action, params: cmd.params });
+            results.push({ action: cmd.action, ok: true, result: res });
+          } catch (err) {
+            results.push({ action: cmd.action, ok: false, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        return { results };
+      }
+
+      case 'generate_world': {
+        const archetype = String(p.archetype ?? 'haunted_highway') as WorldArchetype;
+        if (!WORLD_ARCHETYPES.includes(archetype)) {
+          throw new Error(`Unknown archetype "${archetype}". Available: ${WORLD_ARCHETYPES.join(', ')}`);
+        }
+        const generated = generateProceduralWorld({
+          archetype,
+          seed: typeof p.seed === 'string' || typeof p.seed === 'number' ? p.seed : 'dumal-001',
+          density: typeof p.density === 'number' ? p.density : 1.0,
+          difficulty: (p.difficulty === 1 || p.difficulty === 2 || p.difficulty === 3 ? p.difficulty : 2) as 1 | 2 | 3,
+        });
+        const applied = await this.handleCommand({
+          id: `${msg.id}:apply`,
+          action: 'apply_blueprint',
+          params: { blueprint: generated.blueprint, clearExisting: p.clearExisting !== false },
+        });
+        return {
+          archetype: generated.archetype,
+          seed: generated.seed,
+          spawnPoint: generated.spawnPoint,
+          objectives: generated.objectives,
+          rulesCount: generated.rules.rules?.length ?? 0,
+          applied,
+        };
+      }
+
+      case 'direct_cinematic': {
+        const shots = Array.isArray(p.shots) ? (p.shots as CameraShot[]) : [];
+        if (shots.length === 0) throw new Error('direct_cinematic requires a non-empty shots array');
+        const director = new CinematicDirector(shots);
+        const atTime = typeof p.atTime === 'number' ? p.atTime : 0;
+        const pose = director.evaluateAt(atTime, this.engine.world);
+        if (!pose) throw new Error('Failed to evaluate cinematic sequence');
+        director.applyPose(this.engine.camera, pose);
+        this.engine.cameraController.setTarget(pose.target[0], pose.target[1], pose.target[2]);
+        this.engine.renderer.render(this.engine.scene, this.engine.camera);
+        return {
+          totalDuration: director.totalDuration,
+          evaluatedAt: atTime,
+          pose,
+        };
+      }
+
+      case 'export_playable_game': {
+        const blueprint = exportSceneBlueprint(this.engine.world, {
+          name: typeof p.title === 'string' ? p.title : 'DuMalPlayableGame',
+          description: typeof p.subtitle === 'string' ? p.subtitle : undefined,
+        });
+        blueprint.atmosphere = {
+          preset: this.engine.atmosphere.getState().id,
+          fogColor: this.engine.atmosphere.getState().fogColor,
+          fogDensity: this.engine.atmosphere.getState().fogDensity,
+          exposure: this.engine.atmosphere.getState().exposure,
+        };
+        const html = exportPlayableHtmlGame(blueprint, {
+          title: typeof p.title === 'string' ? p.title : blueprint.name,
+          subtitle: typeof p.subtitle === 'string' ? p.subtitle : blueprint.description,
+          spawnPoint: Array.isArray(p.spawnPoint) ? (p.spawnPoint as Vec3Tuple) : undefined,
+          playerSpeed: typeof p.playerSpeed === 'number' ? p.playerSpeed : undefined,
+        });
+        return {
+          title: blueprint.name,
+          entityCount: blueprint.entities.length,
+          bytes: html.length,
+          html,
+        };
+      }
+
       default:
         throw new Error(`Unknown MCP studio action "${msg.action}"`);
     }
@@ -522,5 +811,7 @@ export class AgentBridgeClient {
 
   dispose(): void {
     this.disconnect();
+    this.audio.dispose();
+    this.history.clear();
   }
 }

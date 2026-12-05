@@ -19,7 +19,7 @@ DuMalEngine is **pre-1.0 beta**: the web SDK and MCP server ship as `0.2.0-beta.
 
 ---
 
-## Architecture — 15 Subsystems Unified into One (`dumalengine`)
+## Architecture — 24 Subsystems Unified into One (`dumalengine`)
 
 | # | Unified Subsystem | Origins & Inspiration | Key Exports (`dumalengine`) |
 | --- | --- | --- | --- |
@@ -38,6 +38,15 @@ DuMalEngine is **pre-1.0 beta**: the web SDK and MCP server ship as `0.2.0-beta.
 | **13** | **REDRIVER2 Felony Rating & Pursuit Dispatch** | [OpenDriver2/REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) `felony.c` | `FelonySystem`, `FELONY`, `FELONY_LIMITS`, `FELONY_RULES`, `FELONY_SCALE`, `FELONY_KINDS` |
 | **14** | **MicropolisCore Block Maps & District Survey** | [SimHacker/MicropolisCore](https://github.com/SimHacker/MicropolisCore) `map_type.h` / `scan.cpp` | `BlockMap`, `DistrictSurvey`, `DISTRICT_POLLUTION` |
 | **15** | **OpenStrike Weapon Table, Fire Timing & Hit Damage** | [pocket-nexus/openstrike](https://github.com/pocket-nexus/openstrike) `src/config.ts` / `src/weapons.ts` | `Arsenal`, `WEAPONS`, `WEAPON_LOADOUT`, `WEAPON_ZONES`, `damageAt`, `resolveHit` |
+| **16** | **Declarative Scene Blueprints & Transactional History** | AI-first JSON level/prefab compiler & undo/checkpoint stack | `applySceneBlueprint`, `exportSceneBlueprint`, `SceneHistory`, `BLUEPRINT_FORMAT_VERSION` |
+| **17** | **Spatial Oracle & Automated Scene QA Auditor** | 3D raycasting, line-of-sight, ground snapping & overlap/float detection | `raycastWorld`, `queryNearby`, `hasLineOfSight`, `snapEntityToGround`, `auditScene` |
+| **18** | **Typed EventBus & Event History** | Strongly-typed pub/sub bus with bounded event log | `EventBus` |
+| **19** | **Declarative Game Rules & Trigger Engine** | Zero-eval JSON proximity, timer, event & threshold rules with win/lose states | `GameRulesEngine` |
+| **20** | **Procedural Web Audio Synthesizer** | Headless-safe real-time SFX presets & custom Web Audio synth patches | `ProceduralAudio`, `SFX_PRESETS` |
+| **21** | **Seeded Procedural World & Archetype Generator** | One-shot playable 3D worlds (`haunted_highway`, `cyberpunk_alley`, `horror_dungeon`, `sci_fi_arena`, `forest_outpost`) | `generateProceduralWorld`, `WORLD_ARCHETYPES` |
+| **22** | **Autonomous NPC Brain (Behavior Tree + 3D Perception)** | Vision cone + raycast occlusion, hearing, alert memory & composable JSON BT nodes | `NPCBrain`, `createGuardBrain`, `createStalkerBrain`, `createCompanionBrain` |
+| **23** | **Cinematic Camera Director & Multi-Shot Sequencer** | Declarative `dolly`, `orbit_shot`, `handheld`, `static_cut` & Vertigo `dolly_zoom` | `CinematicDirector` |
+| **24** | **Standalone Playable HTML5 3D Game Exporter** | Zero-build single-file playable Three.js game compiler (WASD, mouse-look, HUD, SFX) | `exportPlayableHtmlGame` |
 
 Plus remote GPU & AI agent bridges:
 - **Google Colab NVIDIA H100 (80GB HBM3) Path-Tracing Adapter**: `ColabH100Adapter`, `serializeDuMalScene`, `createDuMalRuntimeBridge`
@@ -436,12 +445,13 @@ Register it with your MCP client (see `mcp-server/mcp-config.example.json`):
 | Group | Tools |
 | --- | --- |
 | 3D scene | `dumal_get_scene_state`, `dumal_spawn_entity`, `dumal_update_entity`, `dumal_remove_entity`, `dumal_set_atmosphere`, `dumal_set_camera`, `dumal_set_flashlight`, `dumal_set_render_mode` |
+| AI Level Authoring & QA | `dumal_generate_world` (one-shot playable 3D world from 5 archetypes), `dumal_apply_blueprint`, `dumal_export_blueprint`, `dumal_spatial_query` (`raycast`, `nearby`, `line_of_sight`, `snap_to_ground`, `audit_scene`), `dumal_direct_cinematic` (multi-shot camera + Vertigo dolly-zoom), `dumal_export_playable_game` (standalone HTML5 3D game file), `dumal_scene_checkpoint` (`save`/`restore`/`list`/`undo`/`redo`), `dumal_step_simulation`, `dumal_play_sfx`, `dumal_batch_commands` |
 | Vision | `dumal_capture_viewport` — returns the current 3D frame or 2D game frame as an image (JPEG/PNG, scaled to `maxWidth`, optionally saved under `DUMAL_OUTPUT_ROOT`) |
 | 2D game | `dumal_set_studio_mode` (`2d` / `3d`), `dumal_get_game_state` (player position/velocity, fuel, `won`, bound input actions), `dumal_send_input` (press/release an action by name), `dumal_step_game` (run N fixed steps, works with a hidden tab) |
 | Assets | `dumal_inspect_asset` (`.binmsh`, `.binfbx`, `.tex`; files must live under `DUMAL_ASSET_ROOT`) |
 | Colab H100 | `dumal_colab_configure`, `dumal_colab_health`, `dumal_colab_render` (returns the rendered image to the agent) |
 
-Tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`) so clients can decide which calls need confirmation; `dumal_remove_entity` and `dumal_set_render_mode` (because of `resetDemo`) are marked destructive. Resources: `dumal://scene/state`, `dumal://atmosphere/presets`, `dumal://colab/status`. Prompts: `direct_scene` (art-direction loop with capture feedback) and `test_2d_game` (drive the 2D sample and verify behavior).
+Tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`) so clients can decide which calls need confirmation; `dumal_remove_entity` and `dumal_set_render_mode` (because of `resetDemo`) are marked destructive. Resources: `dumal://scene/state`, `dumal://atmosphere/presets`, `dumal://colab/status`, `dumal://engine/capabilities`. Prompts: `direct_scene` (art-direction loop with capture feedback), `build_playable_level` (blueprint → spatial QA audit → visual capture → checkpoint loop), and `test_2d_game` (drive the 2D sample and verify behavior).
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |

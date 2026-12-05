@@ -95,6 +95,21 @@ export class EntityWorld {
     return this.entities.get(id);
   }
 
+  getEntityByName(name: string): EntityRecord | undefined {
+    for (const entity of this.entities.values()) {
+      if (entity.name === name) return entity;
+    }
+    return undefined;
+  }
+
+  findEntities(predicate: (entity: EntityRecord) => boolean): EntityRecord[] {
+    const results: EntityRecord[] = [];
+    for (const entity of this.entities.values()) {
+      if (predicate(entity)) results.push(entity);
+    }
+    return results;
+  }
+
   getAllEntities(): EntityRecord[] {
     return Array.from(this.entities.values());
   }
@@ -107,6 +122,28 @@ export class EntityWorld {
       }
     }
     return results;
+  }
+
+  addTag(id: EntityId, tag: string): boolean {
+    const entity = this.entities.get(id);
+    if (!entity) return false;
+    if (!entity.components.tags) entity.components.tags = new Set<string>();
+    entity.components.tags.add(tag);
+    return true;
+  }
+
+  removeTag(id: EntityId, tag: string): boolean {
+    const entity = this.entities.get(id);
+    if (!entity?.components.tags) return false;
+    return entity.components.tags.delete(tag);
+  }
+
+  clearByTag(tag: string): number {
+    let removed = 0;
+    for (const entity of this.queryByTag(tag)) {
+      if (this.removeEntity(entity.id)) removed++;
+    }
+    return removed;
   }
 
   setEntityVisible(id: EntityId, visible: boolean): void {
