@@ -5,12 +5,14 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "bin": {
-    "dumalengine-mcp": "./dist/index.js"
+    "dumalengine-mcp": "./dist/index.js",
+    "dumal": "./dist/cli.js"
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
+    "cli": "node dist/cli.js",
     "dev": "tsx src/index.ts",
     "test": "vitest run"
   },

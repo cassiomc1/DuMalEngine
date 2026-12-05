@@ -633,4 +633,102 @@ describe('DuMalEngine MCP tool layer', () => {
     ws.close();
     await bridge.stop();
   });
+
+  it('runs world generation, spatial QA, checkpoints, simulation, cinematics, and HTML5 export 100% headlessly without a browser', async () => {
+    const store = new DuMalSceneStore();
+    const bridge = new StudioBridgeServer(store, 0);
+    // Note: bridge is NOT even connected to any browser Studio!
+    const client = await connectMcp(bridge);
+
+    const gen = resultJson(
+      (await client.callTool({
+        name: 'dumal_generate_world',
+        arguments: { archetype: 'sci_fi_arena', seed: 'headless-1', difficulty: 2 },
+      })) as ToolResult
+    );
+    expect(gen.headless).toBe(true);
+    expect(gen.archetype).toBe('sci_fi_arena');
+
+    const audit = resultJson(
+      (await client.callTool({ name: 'dumal_spatial_query', arguments: { query: 'audit_scene' } })) as ToolResult
+    );
+    expect(audit.headless).toBe(true);
+    expect(typeof audit.score).toBe('number');
+
+    const cp = resultJson(
+      (await client.callTool({ name: 'dumal_scene_checkpoint', arguments: { op: 'save', name: 'snap1' } })) as ToolResult
+    );
+    expect(cp.headless).toBe(true);
+    expect((cp.saved as { name: string }).name).toBe('snap1');
+
+    const step = resultJson(
+      (await client.callTool({ name: 'dumal_step_simulation', arguments: { frames: 20 } })) as ToolResult
+    );
+    expect(step.headless).toBe(true);
+    expect(step.framesStepped).toBe(20);
+
+    const cine = resultJson(
+      (await client.callTool({
+        name: 'dumal_direct_cinematic',
+        arguments: {
+          shots: [{ id: 's1', kind: 'dolly_zoom', duration: 2, from: [0, 3, 12], to: [0, 3, 6], target: [0, 1, 0], fovStart: 50 }],
+          atTime: 1.5,
+        },
+      })) as ToolResult
+    );
+    expect(cine.headless).toBe(true);
+    expect((cine.pose as { fov: number }).fov).toBeGreaterThan(55);
+
+    const exported = resultJson(
+      (await client.callTool({
+        name: 'dumal_export_playable_game',
+        arguments: { title: 'Headless Arena', outputPath: 'headless-arena.html' },
+      })) as ToolResult
+    );
+    expect(exported.headless).toBe(true);
+    expect(fs.existsSync(exported.savedPath as string)).toBe(true);
+    fs.rmSync(exported.savedPath as string, { force: true });
+  });
+
+  it('serves authenticated HTTP REST endpoints and OpenAPI 3.1 spec for non-MCP harnesses', async () => {
+    const store = new DuMalSceneStore();
+    const bridge = new StudioBridgeServer(store, 0);
+    await bridge.start();
+    const base = `http://127.0.0.1:${bridge.getBoundPort()}`;
+    const headers = { Authorization: `Bearer ${bridge.getBridgeToken()}`, 'Content-Type': 'application/json' };
+
+    try {
+      const openapiRes = await fetch(`${base}/openapi.json`);
+      expect(openapiRes.status).toBe(200);
+      const spec = (await openapiRes.json()) as { openapi: string; paths: Record<string, unknown> };
+      expect(spec.openapi).toBe('3.1.0');
+      expect(spec.paths['/api/world/generate']).toBeDefined();
+
+      // Unauthenticated request to /api/* is rejected
+      const unauth = await fetch(`${base}/api/capabilities`);
+      expect(unauth.status).toBe(401);
+
+      // Authenticated REST world generation + audit works without a browser
+      const genRes = await fetch(`${base}/api/world/generate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ archetype: 'horror_dungeon', seed: 'rest-01' }),
+      });
+      expect(genRes.status).toBe(200);
+      const genBody = (await genRes.json()) as { archetype: string; applied: { totalEntities: number } };
+      expect(genBody.archetype).toBe('horror_dungeon');
+      expect(genBody.applied.totalEntities).toBeGreaterThan(5);
+
+      const auditRes = await fetch(`${base}/api/spatial/query`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ query: 'audit_scene' }),
+      });
+      expect(auditRes.status).toBe(200);
+      const auditBody = (await auditRes.json()) as { score: number };
+      expect(auditBody.score).toBeGreaterThan(0);
+    } finally {
+      await bridge.stop();
+    }
+  });
 });

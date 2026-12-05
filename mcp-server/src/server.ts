@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { ATMOSPHERE_PRESETS, DuMalSceneStore, inspectBinaryAsset, type SceneSnapshot } from './state.js';
 import type { StudioBridgeServer } from './bridge.js';
 import { ColabH100Client, saveBase64Image, saveOutputText } from './colabClient.js';
+import {
+  HeadlessDuMalEngine,
+  type HeadlessCameraShot,
+  type HeadlessSceneBlueprint,
+  type HeadlessWorldArchetype,
+} from './headlessEngine.js';
 
 export interface CreateServerDeps {
   store: DuMalSceneStore;
@@ -44,6 +50,7 @@ function imageFromDataUrl(dataUrl: string): { type: 'image'; data: string; mimeT
  * renders on Google Colab (receiving rendered images directly).
  */
 export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps): McpServer {
+  const headless = new HeadlessDuMalEngine(store);
   const server = new McpServer({
     name: 'dumalengine-mcp',
     version: MCP_SERVER_VERSION,
@@ -558,32 +565,11 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
         await resyncFromStudio();
         return { content: [text({ studioSynced: true, ...(result as Record<string, unknown>) })] };
       }
-      // Headless fallback: apply top-level entities into the store
-      if (params.clearExisting) store.resetDemo();
-      const offset = params.offset ?? [0, 0, 0];
-      const spawned: Array<{ id: string; name: string }> = [];
-      for (const raw of params.blueprint.entities) {
-        const name = String(raw.name ?? 'BlueprintEntity');
-        const kind = String(raw.kind ?? 'box');
-        const pos = Array.isArray(raw.position) ? (raw.position as [number, number, number]) : [0, 0, 0];
-        const validKind = (['box', 'sphere', 'cylinder', 'cone', 'plane', 'point_light', 'spot_light'] as const).includes(
-          kind as 'box'
-        )
-          ? (kind as 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane' | 'point_light' | 'spot_light')
-          : 'box';
-        spawned.push(
-          store.spawnEntity({
-            name,
-            kind: validKind,
-            position: [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]],
-            rotation: Array.isArray(raw.rotation) ? (raw.rotation as [number, number, number]) : undefined,
-            scale: Array.isArray(raw.scale) ? (raw.scale as [number, number, number]) : undefined,
-          })
-        );
-      }
-      if (params.blueprint.atmosphere) store.setAtmosphere(params.blueprint.atmosphere);
-      if (params.blueprint.camera) store.setCamera(params.blueprint.camera);
-      return { content: [text({ studioSynced: false, spawned, count: spawned.length })] };
+      const result = headless.applyBlueprint(params.blueprint as unknown as HeadlessSceneBlueprint, {
+        clearExisting: params.clearExisting,
+        offset: params.offset,
+      });
+      return { content: [text({ studioSynced: false, headless: true, ...result })] };
     }
   );
 
@@ -592,7 +578,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     'dumal_export_blueprint',
     {
       title: 'Export scene blueprint',
-      description: 'Export the live DuMalEngine 3D world into a portable SceneBlueprint JSON document.',
+      description: 'Export the DuMalEngine 3D world (live Studio or headless store) into a portable SceneBlueprint JSON document.',
       inputSchema: {
         name: z.string().optional(),
         description: z.string().optional(),
@@ -601,8 +587,11 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: READ_ONLY,
     },
     async (params) => {
-      const blueprint = await requireStudio().sendCommand('export_blueprint', params);
-      return { content: [text(blueprint)] };
+      if (bridge.isStudioConnected()) {
+        const blueprint = await bridge.sendCommand('export_blueprint', params);
+        return { content: [text(blueprint)] };
+      }
+      return { content: [text(headless.exportBlueprint(params))] };
     }
   );
 
@@ -612,7 +601,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     {
       title: 'Spatial query & scene QA audit',
       description:
-        'Give the agent 3D spatial perception: raycast, find nearby entities, check line_of_sight, snap_to_ground, or run audit_scene to detect floating objects, overlapping bounding boxes, and duplicate names with a 0-100 QA score.',
+        'Give the agent 3D spatial perception: raycast, find nearby entities, check line_of_sight, snap_to_ground, or run audit_scene to detect floating objects, overlapping bounding boxes, and duplicate names with a 0-100 QA score. Works both live in Studio and headlessly in Node.',
       inputSchema: {
         query: z.enum(['raycast', 'nearby', 'line_of_sight', 'snap_to_ground', 'audit_scene']),
         origin: vec3Tuple.optional().describe('Ray origin [x, y, z] for raycast'),
@@ -633,11 +622,14 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('spatial_query', params);
-      if (params.query === 'snap_to_ground') {
-        await resyncFromStudio();
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('spatial_query', params);
+        if (params.query === 'snap_to_ground') {
+          await resyncFromStudio();
+        }
+        return { content: [text(result)] };
       }
-      return { content: [text(result)] };
+      return { content: [text({ headless: true, ...headless.spatialQuery(params) })] };
     }
   );
 
@@ -647,7 +639,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     {
       title: 'Scene checkpoints & undo/redo',
       description:
-        'Save or restore named scene checkpoints, list checkpoints, or undo/redo previous blueprint changes so agents can iterate boldly without losing work.',
+        'Save or restore named scene checkpoints, list checkpoints, or undo/redo previous blueprint changes so agents can iterate boldly without losing work. Works live in Studio and headlessly in Node.',
       inputSchema: {
         op: z.enum(['save', 'restore', 'list', 'undo', 'redo']),
         name: z.string().optional().describe('Checkpoint name for save/restore'),
@@ -655,11 +647,14 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: MUTATES,
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('scene_checkpoint', params);
-      if (params.op === 'restore' || params.op === 'undo' || params.op === 'redo') {
-        await resyncFromStudio();
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('scene_checkpoint', params);
+        if (params.op === 'restore' || params.op === 'undo' || params.op === 'redo') {
+          await resyncFromStudio();
+        }
+        return { content: [text(result)] };
       }
-      return { content: [text(result)] };
+      return { content: [text({ headless: true, ...headless.checkpoint(params.op, params.name) })] };
     }
   );
 
@@ -669,7 +664,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     {
       title: 'Step 3D simulation',
       description:
-        'Advance the 3D DuMalEngine ECS simulation deterministically by N fixed frames (1/60s default) so agents can test patrols, animations, and dynamic behaviors.',
+        'Advance the 3D DuMalEngine ECS simulation deterministically by N fixed frames (1/60s default) so agents can test patrols, animations, and dynamic behaviors. Works live in Studio and headlessly in Node.',
       inputSchema: {
         frames: z.number().int().min(1).max(600).optional().default(30),
         dt: z.number().min(0.001).max(0.1).optional().default(1 / 60),
@@ -677,8 +672,11 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: MUTATES,
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('step_simulation', params);
-      return { content: [text(result)] };
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('step_simulation', params);
+        return { content: [text(result)] };
+      }
+      return { content: [text({ headless: true, ...headless.stepSimulation(params.frames, params.dt) })] };
     }
   );
 
@@ -722,8 +720,21 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('play_sfx', params);
-      return { content: [text(result)] };
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('play_sfx', params);
+        return { content: [text(result)] };
+      }
+      return {
+        content: [
+          text({
+            headless: true,
+            name: params.preset ?? 'custom',
+            volume: params.volume,
+            synthesized: false,
+            note: 'Headless mode: audio event acknowledged without browser AudioContext.',
+          }),
+        ],
+      };
     }
   );
 
@@ -748,9 +759,28 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: MUTATES,
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('batch_commands', params, 15000);
-      await resyncFromStudio();
-      return { content: [text(result)] };
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('batch_commands', params, 15000);
+        await resyncFromStudio();
+        return { content: [text(result)] };
+      }
+      const results: Array<{ action: string; ok: boolean; result?: unknown; error?: string }> = [];
+      for (const cmd of params.commands) {
+        try {
+          const cp = cmd.params ?? {};
+          let res: unknown;
+          if (cmd.action === 'set_atmosphere') res = store.setAtmosphere(cp);
+          else if (cmd.action === 'set_camera') res = store.setCamera(cp as Parameters<typeof store.setCamera>[0]);
+          else if (cmd.action === 'spatial_query') res = headless.spatialQuery(cp);
+          else if (cmd.action === 'step_simulation') res = headless.stepSimulation(Number(cp.frames ?? 30));
+          else if (cmd.action === 'generate_world') res = headless.generateWorld(cp as Parameters<typeof headless.generateWorld>[0]);
+          else res = { skipped: true, reason: `Action "${cmd.action}" requires live Studio` };
+          results.push({ action: cmd.action, ok: true, result: res });
+        } catch (err) {
+          results.push({ action: cmd.action, ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return { content: [text({ headless: true, results })] };
     }
   );
 
@@ -760,7 +790,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     {
       title: 'Generate playable 3D world',
       description:
-        'Synthesize a complete, deterministic, playable 3D world in one call from 5 archetypes (haunted_highway, cyberpunk_alley, horror_dungeon, sci_fi_arena, forest_outpost) — complete with architecture, dynamic lighting, patrolling hazards, collectibles, atmosphere, camera framing, and undo checkpoint.',
+        'Synthesize a complete, deterministic, playable 3D world in one call from 5 archetypes (haunted_highway, cyberpunk_alley, horror_dungeon, sci_fi_arena, forest_outpost) — works live in Studio AND 100% headlessly in Node without a browser!',
       inputSchema: {
         archetype: z.enum(['haunted_highway', 'cyberpunk_alley', 'horror_dungeon', 'sci_fi_arena', 'forest_outpost']),
         seed: z.string().optional().default('dumal-001').describe('Deterministic PRNG seed'),
@@ -771,9 +801,31 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: MUTATES,
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('generate_world', params, 12000);
-      await resyncFromStudio();
-      return { content: [text({ studioSynced: true, ...(result as Record<string, unknown>) })] };
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('generate_world', params, 12000);
+        await resyncFromStudio();
+        return { content: [text({ studioSynced: true, ...(result as Record<string, unknown>) })] };
+      }
+      const generated = headless.generateWorld({
+        archetype: params.archetype as HeadlessWorldArchetype,
+        seed: params.seed,
+        density: params.density,
+        difficulty: params.difficulty,
+        clearExisting: params.clearExisting,
+      });
+      return {
+        content: [
+          text({
+            studioSynced: false,
+            headless: true,
+            archetype: generated.archetype,
+            seed: generated.seed,
+            spawnPoint: generated.spawnPoint,
+            objectives: generated.objectives,
+            applied: generated.applied,
+          }),
+        ],
+      };
     }
   );
 
@@ -783,7 +835,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     {
       title: 'Direct cinematic camera shot',
       description:
-        'Evaluate and apply a Hollywood-style multi-shot camera sequence (static_cut, dolly, orbit_shot, handheld, or Vertigo dolly_zoom) at timestamp `atTime` so agents can shoot trailers and multi-angle storyboards.',
+        'Evaluate and apply a Hollywood-style multi-shot camera sequence (static_cut, dolly, orbit_shot, handheld, or Vertigo dolly_zoom) at timestamp `atTime`. Works live in Studio and headlessly in Node.',
       inputSchema: {
         shots: z
           .array(
@@ -810,8 +862,13 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: SETTING,
     },
     async (params) => {
-      const result = await requireStudio().sendCommand('direct_cinematic', params);
-      return { content: [text(result)] };
+      if (bridge.isStudioConnected()) {
+        const result = await bridge.sendCommand('direct_cinematic', params);
+        return { content: [text(result)] };
+      }
+      return {
+        content: [text({ headless: true, ...headless.directCinematic(params.shots as HeadlessCameraShot[], params.atTime) })],
+      };
     }
   );
 
@@ -821,7 +878,7 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     {
       title: 'Export standalone playable HTML5 game',
       description:
-        'Compile the current DuMalEngine 3D world into a single self-contained playable HTML5 Three.js game (with WASD + mouse-look controls, animated behaviors, HUD, collectibles/hazards, and procedural Web Audio SFX) and save it inside DUMAL_OUTPUT_ROOT.',
+        'Compile the current DuMalEngine 3D world (live Studio OR headless Node store) into a single self-contained playable HTML5 Three.js game and save it inside DUMAL_OUTPUT_ROOT.',
       inputSchema: {
         title: z.string().optional().default('DuMalEngine Playable Build'),
         subtitle: z.string().optional(),
@@ -832,17 +889,22 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: MUTATES,
     },
     async ({ title, subtitle, spawnPoint, playerSpeed, outputPath }) => {
-      const exported = (await requireStudio().sendCommand('export_playable_game', {
-        title,
-        subtitle,
-        spawnPoint,
-        playerSpeed,
-      })) as { title: string; entityCount: number; bytes: number; html: string };
+      const exported = bridge.isStudioConnected()
+        ? ((await bridge.sendCommand('export_playable_game', {
+            title,
+            subtitle,
+            spawnPoint,
+            playerSpeed,
+          })) as { title: string; entityCount: number; bytes: number; html: string })
+        : headless.exportPlayableHtml({ title, subtitle, spawnPoint, playerSpeed });
+
       const savedPath = saveOutputText(outputPath, exported.html);
       return {
         content: [
           text({
             status: 'exported',
+            studioSynced: bridge.isStudioConnected(),
+            headless: !bridge.isStudioConnected(),
             title: exported.title,
             entityCount: exported.entityCount,
             bytes: exported.bytes,
