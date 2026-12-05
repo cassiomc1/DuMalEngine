@@ -281,3 +281,62 @@ export type {
   PlaytestReplayResult,
   SteppableGame,
 } from './engine/PlaytestRecorder';
+
+// 13. REDRIVER2 Incremental Navigation Field (Cop Pathfinder)
+export { NavigationField } from './engine/NavigationField';
+export type {
+  NavigationFieldOptions,
+  NavigationFieldUpdate,
+  NavigationGradient,
+} from './engine/NavigationField';
+
+// 14. REDRIVER2 Felony Rating & Pursuit Dispatch
+export {
+  FELONY,
+  FELONY_KINDS,
+  FELONY_LIMITS,
+  FELONY_RULES,
+  FELONY_SCALE,
+  FelonySystem,
+} from './engine/FelonySystem';
+export type {
+  FelonyKind,
+  FelonyRule,
+  FelonySnapshot,
+  FelonySystemOptions,
+} from './engine/FelonySystem';
+
+// 15. MicropolisCore Block Maps & District Survey
+export { BlockMap, DISTRICT_POLLUTION, DistrictSurvey } from './engine/DistrictSurvey';
+export type {
+  DistrictCell,
+  DistrictCellKind,
+  DistrictReport,
+  DistrictStation,
+  DistrictSurveyOptions,
+} from './engine/DistrictSurvey';
+
+// 16. OpenStrike Weapon Table, Fire Timing & Hit Damage
+export {
+  Arsenal,
+  WEAPONS,
+  WEAPON_LOADOUT,
+  WEAPON_ZONES,
+  damageAt,
+  resolveHit,
+} from './engine/WeaponSystem';
+export type {
+  ArsenalOptions,
+  ArsenalSlot,
+  FireInput,
+  HitClaim,
+  HitZone,
+  Shot,
+  Stance,
+  WeaponId,
+  WeaponRecoil,
+  WeaponRule,
+  WeaponSpread,
+} from './engine/WeaponSystem';
+
+

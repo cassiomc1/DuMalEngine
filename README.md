@@ -6,7 +6,7 @@
 
 ![DuMalEngine hero banner: moonlit pine forest at night with the titles DUMAL ENGINE, Unified 2D + 3D Action-Horror Engine, and the stack tags C++20, Three.js, Web SDK, MCP / AI](screenshots/dumalengine-hero.png)
 
-**DuMalEngine v0.2.0** unifies **eleven specialized game, graphics and tooling subsystems** into a single cohesive hybrid architecture — combining a **Three.js / TypeScript Web SDK & Interactive 3D Studio (`web/`)**, a **Native C++20 / Northlight Core & Asset Pipeline (`src/`, `tools/`)**, a **Google Colab NVIDIA H100 Path-Tracing Backend (`colab-renderer/`)**, and a **Model Context Protocol (MCP) Server (`mcp-server/`)** for live AI agent control.
+**DuMalEngine v0.2.0** unifies **fifteen specialized game, graphics and tooling subsystems** into a single cohesive hybrid architecture — combining a **Three.js / TypeScript Web SDK & Interactive 3D Studio (`web/`)**, a **Native C++20 / Northlight Core & Asset Pipeline (`src/`, `tools/`)**, a **Google Colab NVIDIA H100 Path-Tracing Backend (`colab-renderer/`)**, and a **Model Context Protocol (MCP) Server (`mcp-server/`)** for live AI agent control.
 
 ## Status: Beta
 
@@ -19,7 +19,7 @@ DuMalEngine is **pre-1.0 beta**: the web SDK and MCP server ship as `0.2.0-beta.
 
 ---
 
-## Architecture — 11 Subsystems Unified into One (`dumalengine`)
+## Architecture — 15 Subsystems Unified into One (`dumalengine`)
 
 | # | Unified Subsystem | Origins & Inspiration | Key Exports (`dumalengine`) |
 | --- | --- | --- | --- |
@@ -34,6 +34,10 @@ DuMalEngine is **pre-1.0 beta**: the web SDK and MCP server ship as `0.2.0-beta.
 | **9** | **Blockbench Keyframe Timeline, Interpolation & Bezier Easing** | [JannisX11/blockbench](https://github.com/JannisX11/blockbench) animation timeline | `KeyframeTimeline`, `NumberTrack`, `VectorTrack`, `QuaternionTrack`, `cubicBezierEasing`, `EASINGS` |
 | **10** | **LBA2 Isometric World, A* Tile Navigation & Trigger Zones** | [2point21/lba2-classic](https://github.com/2point21/lba2-classic) + [LBALab community fork](https://github.com/LBALab/lba2-classic-community) | `IsoProjection`, `sortIsoDepth`, `findPath`, `lineOfSight`, `ZoneTracker` |
 | **11** | **Deterministic Playtest Record & Replay** | [WhiteTowerAI/ohmygame](https://github.com/WhiteTowerAI/ohmygame) agent playtesting | `PlaytestRecorder`, `replayPlaytest`, `createInput2DHarness`, `digestState` |
+| **12** | **REDRIVER2 Incremental Navigation Field (Cop Pathfinder)** | [OpenDriver2/REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) `pathfind.c` | `NavigationField` |
+| **13** | **REDRIVER2 Felony Rating & Pursuit Dispatch** | [OpenDriver2/REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) `felony.c` | `FelonySystem`, `FELONY`, `FELONY_LIMITS`, `FELONY_RULES`, `FELONY_SCALE`, `FELONY_KINDS` |
+| **14** | **MicropolisCore Block Maps & District Survey** | [SimHacker/MicropolisCore](https://github.com/SimHacker/MicropolisCore) `map_type.h` / `scan.cpp` | `BlockMap`, `DistrictSurvey`, `DISTRICT_POLLUTION` |
+| **15** | **OpenStrike Weapon Table, Fire Timing & Hit Damage** | [pocket-nexus/openstrike](https://github.com/pocket-nexus/openstrike) `src/config.ts` / `src/weapons.ts` | `Arsenal`, `WEAPONS`, `WEAPON_LOADOUT`, `WEAPON_ZONES`, `damageAt`, `resolveHit` |
 
 Plus remote GPU & AI agent bridges:
 - **Google Colab NVIDIA H100 (80GB HBM3) Path-Tracing Adapter**: `ColabH100Adapter`, `serializeDuMalScene`, `createDuMalRuntimeBridge`
@@ -47,6 +51,8 @@ Plus remote GPU & AI agent bridges:
 - **Idle-Smart GPU Particle Buffers**: `createWetTireSpray`, `createExhaustSmokeSystem`, `createRealisticDustSystem`, and `ImpactFXSystem` track active particles and skip redundant `BufferAttribute.needsUpdate` uploads when idle.
 - **Headless / SSR / Vitest Safe**: Every procedural texture generator (`BloodFX`, `ImpactFXSystem`, `CinematicGraphics`) includes automatic `THREE.DataTexture` fallbacks when `document` is unavailable so full automated test suites run in Node in `< 500ms`.
 - **Decoupled World AI & Pickups**: `NightmareEnemyManager` accepts injectable skeletal glTF template providers (`getTemplate`) and supports hitscan head/body criticals, close-range personal-space circle separation (zero spin), vehicle roadkill ballistic ragdolls, and **360° melee head-explosions** with 24 tumbling 3D skull/flesh gibs and pulsing arterial neck spurts.
+- **District Analytics & Weapon Rules**: `BlockMap`/`DistrictSurvey` keep Micropolis' 1/2/4/8-cell layers, blur passes and hot spots (land value, crime, pollution, station coverage) in typed arrays; `Arsenal` times shots inside a frame, so the rate of fire is the table's at any frame rate, and `resolveHit()`/`damageAt()` price every hit by zone and falloff.
+- **Shared AI Navigation & Pursuit**: `NavigationField` spreads one budgeted cost field per district (aged by how far its target moved, so it re-routes with no per-agent search), and `FelonySystem` keeps Driver 2's rate-limited crime reports, silence windows and pursuit/roadblock thresholds, driven by a seeded random source so a playtest replays identically.
 - **Cross-Version Three.js Compatibility**: Clean ESM + UMD + `.d.ts` library bundle (`peerDependencies: three >= 0.160.0`, tested up to `three@0.180+`) with Apple Metal-safe GLSL (`smoothstep` strict edge ordering).
 
 ---
@@ -204,9 +210,9 @@ this.setStatus('Fuel collected: 3 of 6.');                      // HUD + screen 
 | `Text2D` | Cached canvas text as batched sprites |
 | `Game2D` | Fixed-timestep loop (1/60 s, capped catch-up + slow-frame counter), DPR cap, reduced motion, status live region, viewport + clear color, headless-safe |
 
-### Imported Systems — Device Tiers, Streaming, Keyframes, Iso Grid & Playtest Replay
+### Imported Systems — Device Tiers, Streaming, Keyframes, Iso Grid, Playtest Replay, Navigation Field, Pursuit Rating, District Survey & Weapon Rules
 
-Five subsystems were re-implemented from the published techniques of the projects listed above (no upstream source copied): The-Forge's `GPUCfg` and `ResourceLoader`, Blockbench's animation timeline, LBA2's isometric world, and OhMyGame's agent playtesting.
+Nine subsystems were re-implemented from the published techniques of the projects listed above (no upstream source copied): The-Forge's `GPUCfg` and `ResourceLoader`, Blockbench's animation timeline, LBA2's isometric world, OhMyGame's agent playtesting, Driver 2's cop pathfinder and felony rating ([REDRIVER2](https://github.com/OpenDriver2/REDRIVER2)), Micropolis' block maps and district scan ([MicropolisCore](https://github.com/SimHacker/MicropolisCore)), and OpenStrike's weapon table ([openstrike](https://github.com/pocket-nexus/openstrike)).
 
 **Device tiers & adaptive quality** — classify the device once, then shed resolution before shedding a tier.
 
@@ -276,6 +282,90 @@ const fresh = new Platformer(engine.renderer);
 const result = replayPlaytest(createInput2DHarness(fresh, fresh.input), recording);
 if (!result.ok) throw new Error(`diverged at frame ${result.divergedAt}`);
 ```
+
+**Shared navigation field (REDRIVER2)** — one cost field per district, spread a few nodes a frame and read by every pursuer, instead of one search per agent (use `findPath()` when one exact route is wanted).
+
+```ts
+import { NavigationField } from 'dumalengine';
+
+const field = new NavigationField({ cols: 200, rows: 200, cellSize: 4, expansionsPerFrame: 64 });
+for (const wall of district.walls) field.setBlocked(wall.q, wall.r);    // static geometry, once
+field.settle();                                                        // optional prebake
+
+// every 1/60 s frame: follow the player, spread a few nodes, then let the pursuers read it
+field.setTarget(player.position.x, player.position.z);
+field.update();                                                        // { expanded, settled, restarted }
+
+for (const cop of cops) {
+  const heading = field.headingTo(cop.position.x, cop.position.z);     // null before setTarget()
+  const cost = field.sample(cop.position.x, cop.position.z);           // road left to the target
+  if (heading === null || cost === Infinity) cop.hold();
+  else cop.steer(heading);
+}
+```
+
+**Felony rating & pursuit (REDRIVER2)** — crimes are rate-limited reports with silence windows; the rating alone decides the chase and the roadblock.
+
+```ts
+import { FELONY, FelonySystem, createPrng } from 'dumalengine';
+
+const prng = createPrng('route66/pursuit');                            // seeded: replays match
+const felony = new FelonySystem({
+  random: prng.next,
+  onFirstOffence: (kind) => playCopLine(kind),
+  onRoadblock: (delay) => spawnRoadblockAfter(delay),                  // frames
+});
+
+// once per 1/60 s fixed step
+felony.witnesses = copsSeen.size > 0;                                  // crimes need a witness
+felony.sustain(FELONY.WRONG_WAY, player.isGoingTheWrongWay());         // 24 frames before it counts
+felony.sustain(FELONY.RECKLESS_DRIVING, car.isSliding());
+felony.update();
+
+if (hitSomething) felony.note(FELONY.VEHICLE_COLLISION);               // scale defaults to full
+if (felony.pursued) dispatchChaseCars(felony.rating);                   // past 658
+```
+
+**District survey (MicropolisCore)** — declare what stands where once, then read the cheap layers a director needs: land value, crime, pollution and station coverage.
+
+```ts
+import { DistrictSurvey } from 'dumalengine';
+
+const survey = new DistrictSurvey({ width: 120, height: 100, period: 8 });
+survey.setCell(14, 12, { kind: 'residential', population: 4 });        // a house
+survey.setCell(30, 20, { kind: 'power' });                              // a plant: 100 pollution
+survey.setCell(31, 20, { kind: 'road' });                               // light traffic: 50
+survey.addStation({ kind: 'police', x: 16, y: 12, radius: 6 });
+
+const report = survey.update();                                        // null until its period is due
+if (report) {
+  const crime = survey.crimeAt(player.position.x / 8, player.position.z / 8);
+  const darkness = 250 - survey.landValueAt(player.position.x / 8, player.position.z / 8);
+  if (crime > 120) spawnProwlers(survey.report.crimeHotspot);
+  setStreetLampFlicker(darkness);
+  if (survey.policeCoverageAt(16, 12) === 0) callBackup();
+}
+```
+
+**Weapon rules & hit damage (OpenStrike)** — shots are timed inside the frame, so the rate is the table's at any frame rate, and one formula prices every hit.
+
+```ts
+import { Arsenal, WEAPON_LOADOUT, resolveHit } from 'dumalengine';
+
+const arsenal = new Arsenal({ random: () => prng.next() });             // seeded: replays match
+const shots = arsenal.update(dt, input, stance);                        // shots that left during the frame
+
+for (const shot of shots) {
+  for (const pellet of shot.pellets) {
+    const hit = castPellet(shot.off, pellet);                           // the game casts; the table prices
+    if (!hit) continue;
+    const damage = resolveHit(shot, { distance: hit.distance, zone: hit.zone });   // null out of range
+    if (damage !== null) applyDamage(hit.soldier, damage);
+  }
+  if (shot.last) announceReload(arsenal.reloading);
+}
+```
+
 
 ### Web Commands
 
