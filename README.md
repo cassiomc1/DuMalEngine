@@ -1,6 +1,6 @@
 # DuMalEngine v0.2.0 (Beta) — Unified 2D + 3D Action-Horror & Open-World Engine
 
-[![Build & Test DuMalEngine](https://github.com/cassiomc1/DuMalEngine/actions/workflows/main.yml/badge.svg)](https://github.com/cassiomc1/DuMalEngine/actions/workflows/main.yml)
+[![Build & Test DuMalEngine](https://github.com/cassiomc1/DuMalEngine/actions/workflows/main.yml/badge.svg?branch=master)](https://github.com/cassiomc1/DuMalEngine/actions/workflows/main.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Status: Beta](https://img.shields.io/badge/status-beta-yellow.svg)](#status-beta)
 
