@@ -18,6 +18,7 @@
  * along with DuMalEngine. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -159,11 +160,17 @@ int main(int argc, char **argv) {
 			if (stride == 0 || part.vertexCount == 0 || part.indicesCount == 0)
 				continue;
 
+			// The header count is untrusted: only reserve what the vertex buffer can actually hold.
+			const size_t availableVertices = part.vertexOffset < vbuf.size()
+				? (vbuf.size() - part.vertexOffset) / stride
+				: 0;
+			const size_t reserveCount = std::min<size_t>(part.vertexCount, availableVertices);
+
 			std::vector<float> positions;
 			std::vector<float> normals;
 			std::vector<float> uvs0;
 			std::vector<float> colors;
-			positions.reserve(part.vertexCount * 3);
+			positions.reserve(reserveCount * 3);
 
 			bool hasNormal = false;
 			bool hasUV0 = false;
@@ -199,9 +206,9 @@ int main(int argc, char **argv) {
 			if (!hasPosition)
 				continue;
 
-			if (hasNormal) normals.reserve(part.vertexCount * 3);
-			if (hasUV0) uvs0.reserve(part.vertexCount * 2);
-			if (hasColor) colors.reserve(part.vertexCount * 4);
+			if (hasNormal) normals.reserve(reserveCount * 3);
+			if (hasUV0) uvs0.reserve(reserveCount * 2);
+			if (hasColor) colors.reserve(reserveCount * 4);
 
 			double minPos[3] = {
 				std::numeric_limits<double>::max(),
@@ -295,15 +302,33 @@ int main(int argc, char **argv) {
 			if (actualVertexCount == 0)
 				continue;
 
-			// Read indices
+			// Read whole triangles only, and drop any that reference a vertex that was not read
+			// (truncated or corrupt data): glTF requires every index to be inside the accessor.
 			std::vector<uint16_t> indices;
-			indices.reserve(part.indicesCount);
-			for (uint32_t i = 0; i < part.indicesCount; ++i) {
-				const size_t idxByte = static_cast<size_t>(part.indicesOffset) + static_cast<size_t>(i) * 2;
-				if (idxByte + 2 > ibuf.size())
-					break;
-				indices.push_back(readLE<uint16_t>(ibuf, idxByte));
+			const size_t availableIndices = part.indicesOffset < ibuf.size()
+				? (ibuf.size() - part.indicesOffset) / 2
+				: 0;
+			const size_t triangleCount = std::min<size_t>(part.indicesCount, availableIndices) / 3;
+			indices.reserve(triangleCount * 3);
+			size_t droppedTriangles = 0;
+			for (size_t t = 0; t < triangleCount; ++t) {
+				const size_t idxByte = static_cast<size_t>(part.indicesOffset) + t * 6;
+				const uint16_t a = readLE<uint16_t>(ibuf, idxByte);
+				const uint16_t b = readLE<uint16_t>(ibuf, idxByte + 2);
+				const uint16_t c = readLE<uint16_t>(ibuf, idxByte + 4);
+				if (a >= actualVertexCount || b >= actualVertexCount || c >= actualVertexCount) {
+					++droppedTriangles;
+					continue;
+				}
+				indices.push_back(a);
+				indices.push_back(b);
+				indices.push_back(c);
 			}
+			if (droppedTriangles > 0)
+				std::cerr << "Warning: part " << partIdx << " dropped " << droppedTriangles
+					<< " triangle(s) that reference missing vertices" << std::endl;
+			if (indices.empty())
+				continue;
 
 			// Material
 			tinygltf::Material mat;
@@ -363,16 +388,22 @@ int main(int argc, char **argv) {
 				);
 			}
 
-			if (!indices.empty()) {
-				prim.indices = addAccessor(
-					model, binData, indices.data(), indices.size() * sizeof(uint16_t),
-					indices.size(), TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT, TINYGLTF_TYPE_SCALAR,
-					TINYGLTF_TARGET_ELEMENT_ARRAY_BUFFER
-				);
-			}
+			prim.indices = addAccessor(
+				model, binData, indices.data(), indices.size() * sizeof(uint16_t),
+				indices.size(), TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT, TINYGLTF_TYPE_SCALAR,
+				TINYGLTF_TARGET_ELEMENT_ARRAY_BUFFER
+			);
 
 			gltfMesh.primitives.push_back(prim);
 			exportedParts++;
+		}
+
+		// A mesh without primitives (and an empty buffer) is invalid glTF; fail instead of writing one.
+		if (exportedParts == 0) {
+			std::cerr << "No mesh parts to export"
+				<< (targetLod >= 0 ? " for LOD " + std::to_string(targetLod) + " (try --lod -1)" : std::string())
+				<< std::endl;
+			return EXIT_FAILURE;
 		}
 
 		tinygltf::Buffer buffer;
