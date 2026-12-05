@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<!--
+  Source of screenshots/dumalengine-hero.png (the README banner).
+  Re-render at 1600x900 CSS px with a device scale factor of 2, e.g.:
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+      --window-size=1600,900 --force-device-scale-factor=2 --hide-scrollbars \
+      --screenshot=screenshots/dumalengine-hero.png screenshots/hero/hero.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DuMalEngine hero banner</title>
+<style>
+  :root {
+    --bg0: #05080e;
+    --bg1: #0a111c;
+    --line: rgba(148, 170, 196, 0.16);
+    --text: #e8ecef;
+    --muted: #8d9aa8;
+    --amber: #d08a4c;
+    --amber-soft: rgba(208, 138, 76, 0.16);
+    --cyan: #6fc3d9;
+    --green: #8bd49a;
+    --sans: -apple-system, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "SF Mono", Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 900px; overflow: hidden; background: var(--bg0); }
+  body {
+    position: relative;
+    font-family: var(--sans);
+    color: var(--text);
+    background:
+      radial-gradient(900px 520px at 78% 18%, rgba(66, 98, 140, 0.28), transparent 70%),
+      radial-gradient(700px 500px at 8% 100%, rgba(208, 138, 76, 0.08), transparent 70%),
+      linear-gradient(180deg, var(--bg1), var(--bg0));
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.22;
+    mask-image: radial-gradient(1200px 700px at 60% 40%, black, transparent 80%);
+  }
+  .frame { position: absolute; inset: 28px; border: 1px solid var(--line); border-radius: 6px; }
+
+  /* ---------- left column ---------- */
+  .left { position: absolute; left: 76px; top: 80px; width: 560px; }
+  .eyebrow { font-family: var(--mono); font-size: 13px; letter-spacing: 0.22em; color: var(--muted); }
+  .eyebrow b { color: var(--amber); font-weight: 500; }
+  .title { margin-top: 26px; font-weight: 800; font-size: 104px; line-height: 0.92; letter-spacing: 0.02em; }
+  .title .a { color: #eef1ec; display: block; }
+  .title .b { color: var(--amber); display: block; }
+  .rule { margin: 26px 0 22px; width: 380px; height: 2px; background: linear-gradient(90deg, var(--amber), transparent); }
+  .tagline { font-size: 25px; font-weight: 600; line-height: 1.3; }
+  .tagline span { color: #a9c1cf; font-weight: 500; }
+  .sub { margin-top: 14px; font-size: 15.5px; line-height: 1.55; color: var(--muted); width: 520px; }
+
+  .chips-title { margin-top: 30px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.2em; color: var(--muted); }
+  .chips-title b { color: var(--amber); font-weight: 500; }
+  .chips { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 7px; width: 560px; }
+  .chip {
+    font-family: var(--mono); font-size: 11.5px; color: #c9d2da;
+    padding: 5px 9px; border: 1px solid rgba(148, 170, 196, 0.22); border-radius: 4px;
+    background: rgba(15, 23, 34, 0.7);
+  }
+  .chip i { font-style: normal; color: var(--amber); margin-right: 6px; }
+
+  /* ---------- right: studio window ---------- */
+  .studio {
+    position: absolute; left: 690px; top: 82px; width: 834px; height: 500px;
+    border-radius: 10px; overflow: hidden;
+    border: 1px solid rgba(148, 170, 196, 0.28);
+    box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.4);
+    background: #070b12;
+  }
+  .bar {
+    height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px;
+    background: #0d141f; border-bottom: 1px solid rgba(148, 170, 196, 0.16);
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #2a3442; }
+  .bar .name { margin-left: 10px; color: #c9d2da; }
+  .bar .pill { margin-left: auto; padding: 3px 8px; border-radius: 10px; font-size: 11px; }
+  .pill.live { color: var(--green); background: rgba(139, 212, 154, 0.1); border: 1px solid rgba(139, 212, 154, 0.3); }
+  .pill.mode { margin-left: 8px; color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(208, 138, 76, 0.35); }
+  .viewport { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; }
+  .hud {
+    position: absolute; left: 14px; top: 48px; font-family: var(--mono); font-size: 11px; line-height: 1.6;
+    color: #b7c4cf; background: rgba(5, 8, 14, 0.62); border: 1px solid rgba(148, 170, 196, 0.18);
+    padding: 8px 11px; border-radius: 5px;
+  }
+  .hud b { color: var(--green); font-weight: 500; }
+
+  /* ---------- floating cards ---------- */
+  .card {
+    position: absolute; border-radius: 8px; overflow: hidden;
+    background: rgba(9, 14, 22, 0.94);
+    border: 1px solid rgba(148, 170, 196, 0.28);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+  .card .head {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--muted);
+    padding: 8px 12px; border-bottom: 1px solid rgba(148, 170, 196, 0.14);
+    display: flex; justify-content: space-between;
+  }
+  .card .head b { color: var(--amber); font-weight: 500; }
+
+  .game { left: 640px; top: 470px; width: 300px; }
+  .game canvas { display: block; width: 300px; height: 180px; image-rendering: pixelated; }
+
+  .mcp { left: 1214px; top: 418px; width: 330px; }
+  .mcp pre {
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.6; color: #c9d2da;
+    padding: 10px 13px 12px; white-space: pre;
+  }
+  .k { color: var(--cyan); } .s { color: #e3b27e; } .c { color: #66727f; } .ok { color: var(--green); }
+
+  .gpu { left: 984px; top: 548px; width: 222px; }
+  .gpu .body { padding: 10px 13px 12px; font-family: var(--mono); font-size: 11px; color: #b7c4cf; line-height: 1.65; }
+  .meter { height: 5px; border-radius: 3px; background: #1a2330; margin: 6px 0 2px; overflow: hidden; }
+  .meter span { display: block; height: 100%; width: 86%; background: linear-gradient(90deg, #6fc3d9, #8bd49a); }
+
+  /* ---------- pillars ---------- */
+  .pillars {
+    position: absolute; left: 76px; right: 76px; bottom: 58px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+  }
+  .pillar {
+    padding: 14px 16px; border-radius: 7px;
+    background: rgba(10, 16, 25, 0.82);
+    border: 1px solid rgba(148, 170, 196, 0.2);
+    border-top: 2px solid var(--amber);
+  }
+  .pillar .p-title { font-size: 15.5px; font-weight: 700; }
+  .pillar .p-dir { font-family: var(--mono); font-size: 11.5px; color: var(--amber); margin-left: 6px; font-weight: 400; }
+  .pillar .p-text { margin-top: 5px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+  .footer {
+    position: absolute; left: 76px; right: 76px; bottom: 34px;
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em; color: #5f6b78;
+  }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+  <div class="frame"></div>
+
+  <!-- ================= LEFT ================= -->
+  <section class="left">
+    <div class="eyebrow"><b>OPEN SOURCE</b> &nbsp;·&nbsp; GPL-3.0 &nbsp;·&nbsp; v0.2.0 BETA</div>
+    <h1 class="title"><span class="a">DUMAL</span><span class="b">ENGINE</span></h1>
+    <div class="rule"></div>
+    <div class="tagline">Unified 2D + 3D engine<br><span>for action-horror &amp; open worlds</span></div>
+    <p class="sub">A Three.js Web SDK with a live Studio, a native C++20 core,
+      AI agents that drive it over MCP, and path-traced renders on a cloud H100.</p>
+
+    <div class="chips-title"><b>15</b> SUBSYSTEMS · ONE <b>dumalengine</b> PACKAGE</div>
+    <div class="chips">
+      <span class="chip"><i>01</i>Northlight loaders</span>
+      <span class="chip"><i>02</i>Cinematic &amp; wet weather</span>
+      <span class="chip"><i>03</i>BloodFX gore</span>
+      <span class="chip"><i>04</i>Zero-GC state</span>
+      <span class="chip"><i>05</i>Two-bone IK</span>
+      <span class="chip"><i>06</i>World AI &amp; pickups</span>
+      <span class="chip"><i>07</i>Device tiers</span>
+      <span class="chip"><i>08</i>Budgeted streaming</span>
+      <span class="chip"><i>09</i>Keyframe timeline</span>
+      <span class="chip"><i>10</i>Iso grid &amp; A*</span>
+      <span class="chip"><i>11</i>Playtest replay</span>
+      <span class="chip"><i>12</i>Navigation field</span>
+      <span class="chip"><i>13</i>Felony &amp; pursuit</span>
+      <span class="chip"><i>14</i>District survey</span>
+      <span class="chip"><i>15</i>Weapons &amp; damage</span>
+    </div>
+  </section>
+
+  <!-- ================= STUDIO WINDOW ================= -->
+  <section class="studio">
+    <div class="bar">
+      <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      <span class="name">DuMalEngine Studio — Route 66 · Cauldron Lake Night</span>
+      <span class="pill live">● MCP bridge live</span>
+      <span class="pill mode">3D</span>
+    </div>
+    <svg class="viewport" viewBox="0 0 834 466" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#030812"/>
+          <stop offset="0.62" stop-color="#102136"/>
+          <stop offset="1" stop-color="#1b2b3d"/>
+        </linearGradient>
+        <radialGradient id="moonGlow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stop-color="#f2e6c4" stop-opacity="0.55"/>
+          <stop offset="1" stop-color="#f2e6c4" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#151c26"/>
+          <stop offset="1" stop-color="#0b0f15"/>
+        </linearGradient>
+        <linearGradient id="wet" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffd9a0" stop-opacity="0"/>
+          <stop offset="1" stop-color="#ffd9a0" stop-opacity="0.32"/>
+        </linearGradient>
+        <radialGradient id="beam" cx="0.5" cy="1" r="1">
+          <stop offset="0" stop-color="#fff1d0" stop-opacity="0.55"/>
+          <stop offset="1" stop-color="#fff1d0" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="fog" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#5d7690" stop-opacity="0"/>
+          <stop offset="0.55" stop-color="#5d7690" stop-opacity="0.32"/>
+          <stop offset="1" stop-color="#5d7690" stop-opacity="0"/>
+        </linearGradient>
+        <radialGradient id="cabinGlow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stop-color="#ff9d3b" stop-opacity="0.6"/>
+          <stop offset="1" stop-color="#ff9d3b" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="blur6"><feGaussianBlur stdDeviation="6"/></filter>
+        <filter id="blur2"><feGaussianBlur stdDeviation="2"/></filter>
+      </defs>
+
+      <rect width="834" height="466" fill="url(#sky)"/>
+      <!-- stars -->
+      <g fill="#cfd8e6" opacity="0.7" id="stars"></g>
+      <!-- moon -->
+      <circle cx="660" cy="86" r="90" fill="url(#moonGlow)"/>
+      <circle cx="660" cy="86" r="26" fill="#efe3c2"/>
+      <!-- far ridge (horizon at y=222, kept above the floating cards) -->
+      <path d="M0 182 L90 150 L170 170 L260 134 L360 164 L450 140 L540 168 L640 136 L740 160 L834 146 L834 222 L0 222 Z" fill="#0d1726"/>
+      <g id="pinesFar" fill="#0a1320"></g>
+      <!-- cabin with porch light -->
+      <circle cx="652" cy="200" r="68" fill="url(#cabinGlow)"/>
+      <path d="M612 204 L652 176 L692 204 Z" fill="#20140e"/>
+      <rect x="618" y="204" width="68" height="20" fill="#2b1c13"/>
+      <rect x="642" y="209" width="12" height="9" fill="#ffb35c"/>
+      <rect x="662" y="210" width="9" height="7" fill="#ff9d3b" opacity="0.8"/>
+      <!-- ground -->
+      <rect x="0" y="222" width="834" height="244" fill="#070c12"/>
+      <!-- road -->
+      <path d="M408 222 L446 222 L770 466 L90 466 Z" fill="url(#road)"/>
+      <path d="M408 222 L446 222 L770 466 L90 466 Z" fill="url(#wet)" opacity="0.7"/>
+      <!-- lane marks -->
+      <g fill="#d9b77a" opacity="0.85">
+        <path d="M425 230 L429 230 L429.5 238 L424.5 238 Z"/>
+        <path d="M424 250 L430 250 L431 264 L423 264 Z"/>
+        <path d="M422 288 L432 288 L434 314 L420 314 Z"/>
+        <path d="M419 350 L435 350 L438 392 L416 392 Z"/>
+        <path d="M415 430 L439 430 L443 466 L411 466 Z"/>
+      </g>
+      <!-- reflections on wet asphalt -->
+      <g filter="url(#blur2)" opacity="0.55">
+        <rect x="392" y="318" width="9" height="62" fill="#ff3b30"/>
+        <rect x="452" y="318" width="9" height="62" fill="#ff3b30"/>
+      </g>
+      <!-- headlight beams reaching up the road -->
+      <path d="M396 270 L414 224 L440 224 L458 270 Z" fill="url(#beam)" opacity="0.6"/>
+      <!-- car (rear view) -->
+      <g transform="translate(386 262)">
+        <path d="M6 30 L11 11 Q14 4 23 4 L53 4 Q62 4 65 11 L70 30 Z" fill="#141a22"/>
+        <rect x="0" y="27" width="76" height="20" rx="4" fill="#1b222c"/>
+        <rect x="5" y="32" width="15" height="5" rx="2" fill="#ff3b30"/>
+        <rect x="56" y="32" width="15" height="5" rx="2" fill="#ff3b30"/>
+        <rect x="4" y="47" width="14" height="7" fill="#090c10"/>
+        <rect x="58" y="47" width="14" height="7" fill="#090c10"/>
+      </g>
+      <g filter="url(#blur6)" opacity="0.7">
+        <circle cx="398" cy="296" r="9" fill="#ff3b30"/>
+        <circle cx="449" cy="296" r="9" fill="#ff3b30"/>
+      </g>
+      <!-- flashlight cone + silhouette -->
+      <path d="M284 252 L170 300 L222 340 Z" fill="#fff1d0" opacity="0.16"/>
+      <g transform="translate(272 222)" fill="#06090d" stroke="#5f7894" stroke-width="1" stroke-opacity="0.7">
+        <circle cx="12" cy="6" r="7"/>
+        <path d="M2 16 Q12 10 22 16 L26 52 L20 52 L17 34 L8 34 L5 52 L-1 52 Z"/>
+        <path d="M2 20 L-12 30 L-10 34 L4 26 Z"/>
+      </g>
+      <!-- near pines -->
+      <g id="pinesNear" fill="#04070b"></g>
+      <!-- ground fog -->
+      <rect x="0" y="170" width="834" height="140" fill="url(#fog)"/>
+      <!-- rain -->
+      <g id="rain" stroke="#9fb3c8" stroke-width="1" opacity="0.28"></g>
+      <!-- selection gizmo on the car -->
+      <g stroke="#6fc3d9" stroke-width="1.2" fill="none" opacity="0.9">
+        <rect x="380" y="258" width="88" height="62" stroke-dasharray="4 3"/>
+        <line x1="424" y1="289" x2="424" y2="248"/><line x1="424" y1="289" x2="462" y2="289" stroke="#ff6b6b"/>
+      </g>
+      <text x="380" y="252" font-family="SF Mono, Menlo, monospace" font-size="10.5" fill="#6fc3d9">Survivor Car · entity 7</text>
+    </svg>
+    <div class="hud">
+      <b>60 FPS</b> · 142 draw calls<br>
+      tier HIGH · wet road · fog<br>
+      flashlight <b>BOOST</b> · 3 infected
+    </div>
+  </section>
+
+  <!-- ================= 2D GAME CARD ================= -->
+  <section class="card game">
+    <div class="head"><span>2D SDK</span><b>ROUTE 66 NIGHT RUN</b></div>
+    <canvas id="pix" width="100" height="60"></canvas>
+  </section>
+
+  <!-- ================= COLAB CARD ================= -->
+  <section class="card gpu">
+    <div class="head"><span>COLAB</span><b>H100 80GB</b></div>
+    <div class="body">
+      path tracer · 256 SPP<br>
+      1920×1080 · OptiX denoise
+      <div class="meter"><span></span></div>
+      <span class="ok">frame ready · 412 ms</span>
+    </div>
+  </section>
+
+  <!-- ================= MCP CARD ================= -->
+  <section class="card mcp">
+    <div class="head"><span>MCP · AI AGENT</span><b>dumalengine-mcp</b></div>
+<pre><span class="c">// an agent directs the live scene</span>
+<span class="k">dumal_set_atmosphere</span>({
+  preset: <span class="s">"cauldron_lake_night"</span> })
+<span class="k">dumal_spawn_entity</span>({ kind: <span class="s">"spot_light"</span> })
+<span class="k">dumal_capture_viewport</span>()   <span class="ok">→ image</span>
+<span class="k">dumal_colab_render</span>({ samples: <span class="s">256</span> })</pre>
+  </section>
+
+  <!-- ================= PILLARS ================= -->
+  <section class="pillars">
+    <div class="pillar">
+      <div class="p-title">Web SDK &amp; Studio <span class="p-dir">web/</span></div>
+      <div class="p-text">Three.js + TypeScript, ESM/UMD bundle, interactive 3D Studio and 2D toolkit.</div>
+    </div>
+    <div class="pillar">
+      <div class="p-title">Native core <span class="p-dir">src/</span></div>
+      <div class="p-text">C++20 Northlight-inspired runtime, asset loaders and converters to glTF.</div>
+    </div>
+    <div class="pillar">
+      <div class="p-title">MCP server <span class="p-dir">mcp-server/</span></div>
+      <div class="p-text">AI agents inspect, edit, capture and playtest the live scene.</div>
+    </div>
+    <div class="pillar">
+      <div class="p-title">Colab H100 renderer <span class="p-dir">colab-renderer/</span></div>
+      <div class="p-text">Remote CUDA path tracing and Blender Cycles, straight from the Studio.</div>
+    </div>
+  </section>
+
+  <div class="footer">
+    <span>DUMALENGINE // v0.2.0-beta.1</span>
+    <span>RENDER · SIMULATE · CONTROL</span>
+    <span>BUILT FOR THE UNKNOWN</span>
+  </div>
+
+<script>
+  // Deterministic pseudo-random so every render of the banner is identical.
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const NS = 'http://www.w3.org/2000/svg';
+  const add = (parent, tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    parent.appendChild(el);
+  };
+
+  const stars = document.getElementById('stars');
+  for (let i = 0; i < 70; i++) add(stars, 'circle', { cx: rnd() * 834, cy: rnd() * 190, r: rnd() * 1.1 + 0.3 });
+
+  const pine = (g, x, base, h, w) => {
+    const pts = [];
+    const tiers = 5;
+    pts.push(`${x},${base - h}`);
+    for (let t = 1; t <= tiers; t++) {
+      const y = base - h + (h * t) / tiers;
+      const half = (w * t) / tiers;
+      pts.push(`${x + half},${y}`, `${x + half * 0.45},${y - h / tiers * 0.35}`);
+    }
+    for (let t = tiers; t >= 1; t--) {
+      const y = base - h + (h * t) / tiers;
+      const half = (w * t) / tiers;
+      pts.unshift(`${x - half},${y}`, `${x - half * 0.45},${y - h / tiers * 0.35}`);
+    }
+    add(g, 'polygon', { points: pts.join(' ') });
+  };
+  const far = document.getElementById('pinesFar');
+  for (let x = -10; x < 844; x += 16 + rnd() * 14) {
+    if (x > 380 && x < 470) continue; // keep the road opening clear
+    pine(far, x, 224, 40 + rnd() * 50, 10 + rnd() * 7);
+  }
+  const near = document.getElementById('pinesNear');
+  [[22, 380, 230, 44], [72, 392, 170, 34], [790, 300, 200, 42], [748, 290, 140, 28]]
+    .forEach(([x, b, h, w]) => pine(near, x, b, h, w));
+
+  const rain = document.getElementById('rain');
+  for (let i = 0; i < 120; i++) {
+    const x = rnd() * 834, y = rnd() * 466, l = 8 + rnd() * 10;
+    add(rain, 'line', { x1: x, y1: y, x2: x - 2, y2: y + l });
+  }
+
+  // ---------- 2D pixel scene (100x60 logical pixels, scaled 3x) ----------
+  const c = document.getElementById('pix').getContext('2d');
+  const px = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  for (let y = 0; y < 42; y++) {
+    const t = y / 42;
+    const r = Math.round(8 + 40 * t), g = Math.round(10 + 22 * t), b = Math.round(30 + 40 * t);
+    px(0, y, 100, 1, `rgb(${r},${g},${b})`);
+  }
+  for (let i = 0; i < 26; i++) px(Math.floor(rnd() * 100), Math.floor(rnd() * 26), 1, 1, '#d7deea');
+  px(78, 6, 6, 6, '#efe3c2'); px(77, 7, 8, 4, '#efe3c2'); px(79, 5, 4, 8, '#efe3c2');
+  // hills
+  for (let x = 0; x < 100; x++) {
+    const h = Math.round(8 + 4 * Math.sin(x / 9) + 3 * Math.sin(x / 4.3));
+    px(x, 42 - h, 1, h, '#141d2e');
+  }
+  // ground + road
+  px(0, 42, 100, 18, '#1d2a1d');
+  px(0, 44, 100, 10, '#262b33');
+  for (let x = 2; x < 100; x += 10) px(x, 48, 5, 1, '#d9b77a');
+  px(0, 43, 100, 1, '#3b4f2e');
+  // guardrail posts
+  for (let x = 4; x < 100; x += 8) px(x, 40, 1, 3, '#8d9aa8');
+  px(0, 40, 100, 1, '#6b7684');
+  // signpost
+  px(60, 26, 18, 9, '#2f6b3a'); px(61, 27, 16, 7, '#3c8a4a'); px(68, 35, 2, 7, '#8d9aa8');
+  px(63, 29, 2, 3, '#e8ecef'); px(66, 29, 2, 3, '#e8ecef'); px(70, 29, 2, 3, '#e8ecef'); px(73, 29, 2, 3, '#e8ecef');
+  // fuel cans
+  [[36, 38], [86, 38]].forEach(([x, y]) => { px(x, y, 4, 5, '#c8402f'); px(x + 1, y - 1, 2, 1, '#e3b27e'); });
+  // player (mid-jump)
+  px(20, 30, 4, 4, '#e3b27e'); px(19, 34, 6, 5, '#3a6ea5'); px(18, 35, 1, 3, '#e3b27e'); px(25, 35, 1, 3, '#e3b27e');
+  px(19, 39, 2, 3, '#20242c'); px(23, 39, 2, 2, '#20242c');
+  // flashlight beam from player
+  c.fillStyle = 'rgba(255,241,208,0.28)';
+  c.beginPath(); c.moveTo(25, 36); c.lineTo(48, 30); c.lineTo(48, 44); c.closePath(); c.fill();
+  // HUD
+  px(3, 3, 22, 3, '#0b0f15'); px(4, 4, 15, 1, '#8bd49a');
+  px(3, 8, 2, 2, '#c8402f'); px(6, 8, 2, 2, '#c8402f'); px(9, 8, 2, 2, '#3a3f48');
+</script>
+</body>
+</html>
