@@ -79,7 +79,7 @@ public:
 /*!
  * \brief Texture for proxying another texture
  *
- * This class proxies another texture through. This is intended for video ülayback to allow another class modifying the
+ * This class proxies another texture through. This is intended for video playback to allow another class modifying the
  * texture in a fast way.
  */
 class ProxyTexture : public Texture {

@@ -206,6 +206,28 @@ describe('DuMalEngine MCP Server', () => {
     await bridge.stop();
   });
 
+  it('fails commands pending on a Studio tab that a newer tab replaces', async () => {
+    const bridge = new StudioBridgeServer(new DuMalSceneStore(), 0);
+    await bridge.start();
+
+    const first = new WebSocket(studioUrl(bridge));
+    await opened(first);
+    await vi.waitFor(() => expect(bridge.isStudioConnected()).toBe(true));
+    const pending = bridge.sendCommand('get_scene_state', {}, 5000);
+    const firstClosed = closedCode(first);
+
+    const second = new WebSocket(studioUrl(bridge));
+    await opened(second);
+    await expect(pending).rejects.toThrow('replaced');
+    expect(await firstClosed).toBe(4409);
+
+    echoCommands(second);
+    expect(((await bridge.sendCommand('set_flashlight')) as { echoed: string }).echoed).toBe('set_flashlight');
+
+    second.close();
+    await bridge.stop();
+  });
+
   it('rejects Colab URLs that are not public https endpoints', async () => {
     const colab = new ColabH100Client();
     for (const bad of [
@@ -385,6 +407,32 @@ describe('DuMalEngine MCP tool layer', () => {
       game: null,
       actions: [],
     });
+  });
+
+  it('reports live spawn/remove results with Studio ids and re-syncs the store', async () => {
+    const bridge = new StudioBridgeServer(new DuMalSceneStore(), 0);
+    await bridge.start();
+    const client = await connectMcp(bridge);
+    const studioObjects = [{ id: '7', name: 'Crate', kind: 'box' }];
+    const studio = await scriptedStudio(bridge, (action, params) => {
+      if (action === 'remove_entity') {
+        const index = studioObjects.findIndex((o) => o.id === params.entityId);
+        if (index >= 0) studioObjects.splice(index, 1);
+        return { removed: index >= 0, entityId: Number(params.entityId) };
+      }
+      if (action === 'get_scene_state') {
+        return { snapshot: { ...new DuMalSceneStore().getSnapshot(), objects: [...studioObjects] } };
+      }
+      throw new Error(`unexpected ${action}`);
+    });
+
+    const removed = resultJson((await client.callTool({ name: 'dumal_remove_entity', arguments: { entityId: '7' } })) as ToolResult);
+    expect(removed).toEqual({ removed: true, studioSynced: true });
+    const state = resultJson((await client.callTool({ name: 'dumal_get_scene_state', arguments: {} })) as ToolResult);
+    expect((state.snapshot as { objects: unknown[] }).objects).toEqual([]);
+
+    studio.close();
+    await bridge.stop();
   });
 
   it('captures the Studio viewport as image content', async () => {

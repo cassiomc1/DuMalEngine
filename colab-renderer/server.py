@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hmac
 import json
 import os
 import subprocess
@@ -34,7 +35,7 @@ blender_backend = BlenderCyclesOptixBackend(str(ASSETS_DIR))
 
 app = FastAPI(
     title="DuMalEngine Colab H100 Renderer",
-    version="0.1.0",
+    version="0.2.0-beta.1",
     description="Remote NVIDIA H100 GPU rendering server for DuMalEngine Three.js & MCP Agents",
 )
 
@@ -79,7 +80,7 @@ def verify_token(authorization: Optional[str] = Header(default=None)) -> None:
     if not API_TOKEN:
         return
     expected = f"Bearer {API_TOKEN}"
-    if authorization != expected:
+    if not hmac.compare_digest((authorization or "").encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Invalid or missing Bearer token")
 
 
@@ -141,6 +142,8 @@ async def render_frame(req: RenderRequest) -> RenderResponse:
 @app.post("/upload-asset", dependencies=[Depends(verify_token)])
 async def upload_asset(file: UploadFile = File(...)) -> dict[str, str | int]:
     safe_name = Path(file.filename or "asset.glb").name
+    if safe_name in ("", ".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid asset filename")
     dest = ASSETS_DIR / safe_name
     content = await file.read()
     dest.write_bytes(content)
@@ -155,7 +158,7 @@ def list_assets() -> dict[str, list[str]]:
 @app.websocket("/ws/stream")
 async def websocket_stream(ws: WebSocket) -> None:
     token = ws.query_params.get("token", "")
-    if API_TOKEN and token != API_TOKEN:
+    if API_TOKEN and not hmac.compare_digest(token.encode("utf-8"), API_TOKEN.encode("utf-8")):
         await ws.close(code=4401)
         return
 

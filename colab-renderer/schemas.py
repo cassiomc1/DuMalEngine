@@ -78,7 +78,7 @@ class RemoteSceneLight(BaseModel):
 
 class RemoteSceneSnapshot(BaseModel):
     engine: str = "DuMalEngine"
-    version: str = "0.1.0"
+    version: str = "0.2.0-beta.1"
     timestamp: float = 0.0
     camera: CameraState = Field(default_factory=CameraState)
     atmosphere: AtmosphereState = Field(default_factory=AtmosphereState)
@@ -118,7 +118,7 @@ class RenderResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str = "ok"
     engine: str = "DuMalEngine Colab H100 Renderer"
-    version: str = "0.1.0"
+    version: str = "0.2.0-beta.1"
     device: str
     gpuName: str
     isH100: bool

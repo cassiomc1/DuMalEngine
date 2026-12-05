@@ -162,7 +162,9 @@ export class AgentBridgeClient {
           if (msg.action === 'spawn_entity' || msg.action === 'update_entity' || msg.action === 'remove_entity') {
             this.engine.notifyWorldChanged();
           }
-          ws.send(JSON.stringify({ type: 'response', id: msg.id, ok: true, result }));
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'response', id: msg.id, ok: true, result }));
+          }
         } catch (err) {
           const id = (() => {
             try {
@@ -171,6 +173,7 @@ export class AgentBridgeClient {
               return '';
             }
           })();
+          if (ws.readyState !== WebSocket.OPEN) return;
           ws.send(
             JSON.stringify({
               type: 'response',
@@ -185,6 +188,12 @@ export class AgentBridgeClient {
       ws.addEventListener('close', (ev) => {
         if (this.ws !== ws) return;
         this.ws = null;
+        if (ev.code === 4409) {
+          // A newer Studio tab took over the bridge; reconnecting would just steal it back.
+          this.shouldReconnect = false;
+          this.setConnected(false, 'MCP Bridge is now used by another Studio tab');
+          return;
+        }
         const rejected = ev.code === 4401 || ev.code === 4403;
         this.setConnected(
           false,

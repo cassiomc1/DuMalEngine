@@ -61,6 +61,14 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
     return { snapshot: store.getSnapshot(), studioConnected: false };
   }
 
+  /**
+   * After a live mutation the Studio owns the entity ids, so the store is re-synced from it
+   * instead of being mutated in parallel (which would leave duplicates under store-side ids).
+   */
+  async function resyncFromStudio(): Promise<void> {
+    if (bridge.isStudioConnected()) await syncAndGetSnapshot();
+  }
+
   /** Tools that act on the live Studio fail fast with the exact step the agent needs to connect it. */
   function requireStudio(): StudioBridgeServer {
     if (!bridge.isStudioConnected()) {
@@ -123,20 +131,13 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: MUTATES,
     },
     async (params) => {
-      let liveResult: unknown = null;
       if (bridge.isStudioConnected()) {
-        liveResult = await bridge.sendCommand('spawn_entity', params);
+        const liveResult = await bridge.sendCommand('spawn_entity', params);
+        await resyncFromStudio();
+        return { content: [text({ status: 'spawned', studioSynced: true, entity: liveResult })] };
       }
       const stored = store.spawnEntity(params);
-      return {
-        content: [
-          text({
-            status: 'spawned',
-            studioSynced: bridge.isStudioConnected(),
-            entity: liveResult ?? stored,
-          }),
-        ],
-      };
+      return { content: [text({ status: 'spawned', studioSynced: false, entity: stored })] };
     }
   );
 
@@ -158,19 +159,14 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: SETTING,
     },
     async (params) => {
-      let liveResult: unknown = null;
       if (bridge.isStudioConnected()) {
-        liveResult = await bridge.sendCommand('update_entity', params);
+        const liveResult = await bridge.sendCommand('update_entity', params);
+        await resyncFromStudio();
+        return { content: [text({ status: 'updated', studioSynced: true, entity: liveResult })] };
       }
       const updated = store.updateEntity(params);
       return {
-        content: [
-          text({
-            status: updated || liveResult ? 'updated' : 'not_found',
-            studioSynced: bridge.isStudioConnected(),
-            entity: liveResult ?? updated,
-          }),
-        ],
+        content: [text({ status: updated ? 'updated' : 'not_found', studioSynced: false, entity: updated })],
       };
     }
   );
@@ -188,20 +184,13 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
       annotations: DESTRUCTIVE,
     },
     async (params) => {
-      let liveResult: unknown = null;
       if (bridge.isStudioConnected()) {
-        liveResult = await bridge.sendCommand('remove_entity', params);
+        const liveResult = (await bridge.sendCommand('remove_entity', params)) as { removed?: boolean } | null;
+        await resyncFromStudio();
+        return { content: [text({ removed: Boolean(liveResult?.removed), studioSynced: true })] };
       }
       const removed = store.removeEntity(params.entityId, params.name);
-      return {
-        content: [
-          text({
-            removed: Boolean(removed),
-            liveSync: Boolean(liveResult),
-            studioSynced: bridge.isStudioConnected(),
-          }),
-        ],
-      };
+      return { content: [text({ removed, studioSynced: false })] };
     }
   );
 
