@@ -90,6 +90,8 @@ jobs:
 
   build:
     strategy:
+      # Each toolchain reports on its own; one failing must not cancel the others.
+      fail-fast: false
       matrix:
         include:
           # extra_cmake_args stays on one line: a multi-line value reaches the shell with its own
@@ -191,7 +193,11 @@ jobs:
 
       - name: Build
         shell: bash
-        run: cmake --build "$GITHUB_WORKSPACE/build" --config "$BUILD_TYPE" --parallel
+        # A bare --parallel is unbounded with Makefiles (make -j): GCC then runs a compiler per
+        # source file at once and the runner is killed for running out of memory.
+        run: |
+          jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+          cmake --build "$GITHUB_WORKSPACE/build" --config "$BUILD_TYPE" --parallel "$jobs"
 
       - name: Test
         working-directory: ${{ github.workspace }}/build
