@@ -52,9 +52,12 @@ def parse_hex_color(hex_str: str) -> tuple[float, float, float]:
         clean = "".join(c * 2 for c in clean)
     if len(clean) != 6:
         return (0.8, 0.8, 0.8)
-    r = int(clean[0:2], 16) / 255.0
-    g = int(clean[2:4], 16) / 255.0
-    b = int(clean[4:6], 16) / 255.0
+    try:
+        r = int(clean[0:2], 16) / 255.0
+        g = int(clean[2:4], 16) / 255.0
+        b = int(clean[4:6], 16) / 255.0
+    except ValueError:
+        return (0.8, 0.8, 0.8)
     # sRGB -> linear approximation
     return (r ** 2.2, g ** 2.2, b ** 2.2)
 
@@ -464,48 +467,144 @@ class BlenderCyclesOptixBackend:
                 json.dump(scene.model_dump(), f)
 
             script = f"""
-import bpy, json, math
+import bpy, json, math, mathutils
 with open({scene_json!r}) as f:
     data = json.load(f)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'
 prefs = bpy.context.preferences.addons['cycles'].preferences
-prefs.compute_device_type = 'OPTIX'
-try:
-    prefs.get_devices()
-    for d in prefs.devices:
-        d.use = True
-    sc.cycles.device = 'GPU'
-except Exception:
-    sc.cycles.device = 'CPU'
+sc.cycles.device = 'CPU'
+for device_type in ('OPTIX', 'CUDA'):
+    try:
+        prefs.compute_device_type = device_type
+        prefs.get_devices()
+    except Exception:
+        continue
+    gpus = [d for d in prefs.devices if d.type == device_type]
+    if gpus:
+        for d in gpus:
+            d.use = True
+        sc.cycles.device = 'GPU'
+        break
 sc.cycles.samples = {settings.samples}
 sc.cycles.use_denoising = {bool(settings.denoise)}
 sc.render.resolution_x = {settings.width}
 sc.render.resolution_y = {settings.height}
 sc.render.filepath = {out_img!r}
 sc.render.image_settings.file_format = 'PNG'
+def to_bl(v):
+    # Three.js is Y-up; Blender is Z-up.
+    return (v['x'], -v['z'], v['y'])
+
+def hex_rgb(value, fallback=(0.8, 0.8, 0.8)):
+    clean = str(value).strip().lstrip('#')
+    if len(clean) == 3:
+        clean = ''.join(c * 2 for c in clean)
+    try:
+        return tuple((int(clean[i:i + 2], 16) / 255.0) ** 2.2 for i in (0, 2, 4)) if len(clean) == 6 else fallback
+    except ValueError:
+        return fallback
+
+def material(name, color, emissive=(0, 0, 0), emissive_strength=0.0, roughness=0.6, metalness=0.0):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get('Principled BSDF')
+    bsdf.inputs['Base Color'].default_value = (*color, 1.0)
+    bsdf.inputs['Roughness'].default_value = roughness
+    bsdf.inputs['Metallic'].default_value = metalness
+    emission = bsdf.inputs.get('Emission Color') or bsdf.inputs.get('Emission')
+    if emission is not None:
+        emission.default_value = (*emissive, 1.0)
+    if 'Emission Strength' in bsdf.inputs:
+        bsdf.inputs['Emission Strength'].default_value = emissive_strength
+    return mat
+
+atmo = data['atmosphere']
+world = bpy.data.worlds.new('DuMalWorld')
+world.use_nodes = True
+bg = world.node_tree.nodes['Background']
+bg.inputs['Color'].default_value = (*hex_rgb(atmo['horizonColor']), 1.0)
+bg.inputs['Strength'].default_value = max(0.05, float(atmo.get('ambientIntensity', 0.5)))
+sc.world = world
+
+# Sun from elevation/azimuth (same convention as the CUDA path tracer).
+elev = math.radians(atmo['sunElevation'])
+azim = math.radians(atmo['sunAzimuth'])
+sun_dir = (math.cos(elev) * math.sin(azim), math.sin(elev), math.cos(elev) * math.cos(azim))
+sun_data = bpy.data.lights.new('Sun', 'SUN')
+sun_data.color = hex_rgb(atmo['sunColor'])
+sun_data.energy = max(0.0, float(atmo['sunIntensity'])) * (1.0 if atmo['sunElevation'] > 0 else 0.15)
+sun_obj = bpy.data.objects.new('Sun', sun_data)
+sc.collection.objects.link(sun_obj)
+sun_obj.rotation_euler = mathutils.Vector(to_bl(dict(x=-sun_dir[0], y=-sun_dir[1], z=-sun_dir[2]))).to_track_quat('-Z', 'Y').to_euler()
+
+for i, light in enumerate(data.get('lights', [])):
+    kind = 'SPOT' if light.get('kind') == 'spot' else 'POINT'
+    ldata = bpy.data.lights.new(f'Light{{i}}', kind)
+    ldata.color = hex_rgb(light.get('color', '#ffd580'))
+    ldata.energy = max(0.0, float(light.get('intensity', 15.0))) * 4.0 * math.pi
+    if kind == 'SPOT':
+        ldata.spot_size = min(math.pi, 2.0 * float(light.get('angle', 0.6)))
+    lobj = bpy.data.objects.new(f'Light{{i}}', ldata)
+    lobj.location = to_bl(light['position'])
+    sc.collection.objects.link(lobj)
+
 cam_data = bpy.data.cameras.new('Cam')
 cam_data.lens_unit = 'FOV'
+cam_data.sensor_fit = 'VERTICAL'  # Three.js fov is vertical
 cam_data.angle = math.radians(data['camera']['fov'])
+cam_data.clip_start = data['camera'].get('near', 0.1)
+cam_data.clip_end = data['camera'].get('far', 450.0)
 cam_obj = bpy.data.objects.new('Cam', cam_data)
 sc.collection.objects.link(cam_obj)
 sc.camera = cam_obj
-cp = data['camera']['position']
-cam_obj.location = (cp['x'], -cp['z'], cp['y'])
+cam_obj.location = to_bl(data['camera']['position'])
+look = mathutils.Vector(to_bl(data['camera']['target'])) - cam_obj.location
+if look.length > 1e-6:
+    cam_obj.rotation_euler = look.to_track_quat('-Z', 'Y').to_euler()
+
 bpy.ops.mesh.primitive_plane_add(size=120, location=(0, 0, 0))
+bpy.context.active_object.data.materials.append(material('Ground', hex_rgb(atmo['groundColor'])))
 for obj in data.get('objects', []):
     if not obj.get('visible', True): continue
     p = obj['position']
     s = obj['scale']
-    bpy.ops.mesh.primitive_cube_add(location=(p['x'], -p['z'], p['y']), scale=(s['x']*0.5, s['z']*0.5, s['y']*0.5))
+    r = obj.get('rotation', dict(x=0, y=0, z=0))
+    loc = to_bl(p)
+    kind = obj.get('kind', 'box')
+    if kind == 'sphere':
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=loc)
+    elif kind == 'cylinder':
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.5, depth=1.0, location=loc)  # Blender Z == Three.js Y
+    elif kind == 'cone':
+        bpy.ops.mesh.primitive_cone_add(radius1=0.5, depth=1.0, location=loc)
+    elif kind == 'plane':
+        # Three.js planes face +Z (Blender -Y); Blender planes face +Z.
+        bpy.ops.mesh.primitive_plane_add(size=1.0, location=loc, rotation=(math.pi / 2, 0, 0))
+        bpy.ops.object.transform_apply(rotation=True)
+    else:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+    ob = bpy.context.active_object
+    ob.scale = (s['x'], s['z'], s['y'])
+    # Three.js 'XYZ' Euler is Rx*Ry*Rz; mapped to Blender axes that is Rx*Rz*Ry, i.e. mode 'YZX'.
+    ob.rotation_mode = 'YZX'
+    ob.rotation_euler = (r['x'], -r['z'], r['y'])
+    ob.data.materials.append(material(
+        obj.get('name', 'Object'),
+        hex_rgb(obj.get('color', '#cbd5e1')),
+        hex_rgb(obj.get('emissive', '#000000'), (0, 0, 0)),
+        float(obj.get('emissiveIntensity', 0.0)),
+        float(obj.get('roughness', 0.7)),
+        float(obj.get('metalness', 0.1)),
+    ))
 bpy.ops.render.render(write_still=True)
 """
             with open(script_path, "w", encoding="utf-8") as f:
                 f.write(script)
 
             subprocess.run(
-                [self.blender_bin, "--background", "--python", script_path],
+                [self.blender_bin, "--background", "--python-exit-code", "1", "--python", script_path],
                 check=True,
                 timeout=RENDER_TIMEOUT_SECONDS,
             )

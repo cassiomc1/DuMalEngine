@@ -130,7 +130,10 @@ export class EntityWorld {
       disposeObject3D(entity.components.object3D);
     }
     if (entity.components.light) {
-      this.root.remove(entity.components.light.light);
+      const { light } = entity.components.light;
+      this.root.remove(light);
+      // A light owned by object3D was disposed with it above; a standalone one still holds its shadow map.
+      if (!entity.components.object3D) disposeObject3D(light);
     }
 
     return this.entities.delete(id);

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { EntityWorld } from '../engine/EntityWorld';
 
@@ -35,6 +35,19 @@ describe('EntityWorld (ECS)', () => {
 
     expect(world.removeEntity(entity.id)).toBe(true);
     expect(world.count).toBe(0);
+    expect(world.getRoot().children).toHaveLength(0);
+  });
+
+  it('disposes standalone lights when their entity is removed', () => {
+    const world = new EntityWorld();
+    const light = new THREE.SpotLight('#ffffff', 5);
+    const disposeLight = vi.spyOn(light, 'dispose');
+    const disposeShadow = vi.spyOn(light.shadow, 'dispose');
+    const entity = world.createEntity('Lamp', { light: { light, baseIntensity: 5 } });
+
+    expect(world.removeEntity(entity.id)).toBe(true);
+    expect(disposeLight).toHaveBeenCalledOnce();
+    expect(disposeShadow).toHaveBeenCalled();
     expect(world.getRoot().children).toHaveLength(0);
   });
 

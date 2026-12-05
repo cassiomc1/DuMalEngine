@@ -18,6 +18,10 @@ class TestColabRendererHelpers(unittest.TestCase):
         r0, g0, b0 = parse_hex_color("#000000")
         self.assertEqual((r0, g0, b0), (0.0, 0.0, 0.0))
 
+    def test_parse_hex_color_falls_back_on_invalid_input(self) -> None:
+        for bad in ("red", "#zzzzzz", "#12", ""):
+            self.assertEqual(parse_hex_color(bad), (0.8, 0.8, 0.8), bad)
+
     def test_detect_gpu_info_returns_valid_backend(self) -> None:
         info = detect_gpu_info()
         self.assertIn("cuda_pathtracer", info.available_backends)
@@ -118,6 +122,11 @@ try:
             finally:
                 server.MAX_BODY_BYTES = original
             self.assertEqual(resp.status_code, 413)
+
+        def test_upload_asset_rejects_directory_names_with_400(self) -> None:
+            for bad in ("..", "."):
+                resp = self.client.post("/upload-asset", files={"file": (bad, b"\x00" * 8)})
+                self.assertEqual(resp.status_code, 400, bad)
 
         def test_websocket_stream_renders_frame(self) -> None:
             with self.client.websocket_connect("/ws/stream") as ws:

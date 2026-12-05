@@ -229,7 +229,7 @@ export function serializeDuMalScene(engine: DuMalEngine): RemoteSceneSnapshot {
 
   return {
     engine: 'DuMalEngine',
-    version: '0.1.0',
+    version: '0.2.0-beta.1',
     timestamp: Date.now(),
     camera: {
       position: toVec3(engine.camera.position),

@@ -171,7 +171,7 @@ export class DuMalSceneStore {
   private createDefaultSnapshot(): SceneSnapshot {
     return {
       engine: 'DuMalEngine',
-      version: '0.1.0',
+      version: '0.2.0-beta.1',
       timestamp: Date.now(),
       camera: {
         position: { x: 12, y: 6.5, z: 16 },

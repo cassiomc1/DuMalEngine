@@ -47,8 +47,7 @@ export function validateColabUrl(baseUrl: string): string {
   } catch {
     throw new Error(`Invalid Colab H100 URL: "${baseUrl}"`);
   }
-  const isLoopbackName = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackName)) {
+  if (url.protocol !== 'https:') {
     throw new Error(`Colab H100 URL must use https (got "${url.protocol}")`);
   }
   if (isPrivateHostname(url.hostname)) {

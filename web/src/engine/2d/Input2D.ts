@@ -66,13 +66,17 @@ export class TouchButton {
     if (position.right !== undefined) el.style.right = inset('right', position.right);
     if (position.top !== undefined) el.style.top = inset('top', position.top);
     if (position.bottom !== undefined) el.style.bottom = inset('bottom', position.bottom);
+    // Buttons sit on the pointer layer: stop their events there so a button tap never starts the
+    // virtual joystick (left half) or shows up as a generic tap in `pointers`.
     const down = (e: Event) => {
       e.preventDefault();
+      e.stopPropagation();
       el.classList.add('active');
       press(code);
     };
     const up = (e: Event) => {
       e.preventDefault();
+      e.stopPropagation();
       el.classList.remove('active');
       release(code);
     };

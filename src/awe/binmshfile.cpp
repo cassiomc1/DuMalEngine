@@ -45,14 +45,26 @@ void BINMSHFile::load(Common::ReadStream &binmsh) {
 	const uint32_t indicesCount     = binmsh.readUint32LE();
 	const uint32_t indicesType      = binmsh.readUint32LE();
 
-	assert(indicesType == 2);
+	// Only 16-bit indices are supported; anything else would also make the buffer size below overflow.
+	if (indicesType != 2)
+		throw std::runtime_error(std::format("Unsupported index width {} (expected 2)", indicesType));
 
 	const uint32_t flags = binmsh.readUint32LE();
+
+	// Validate the header sizes against the stream before allocating, so a corrupt file fails cleanly
+	// instead of allocating gigabytes and reading past the end.
+	const size_t indexBufferSize = static_cast<size_t>(indicesCount) * indicesType;
+	const size_t remaining = binmsh.size() - binmsh.pos();
+	if (static_cast<size_t>(vertexBufferSize) > remaining || indexBufferSize > remaining - vertexBufferSize)
+		throw std::runtime_error(std::format(
+				"Vertex ({} bytes) and index ({} bytes) buffers exceed the {} bytes left in the file",
+				vertexBufferSize, indexBufferSize, remaining
+		));
 
 	_vertexData.resize(vertexBufferSize);
 	binmsh.read(_vertexData.data(), _vertexData.size());
 
-	_indexData.resize(indicesCount * indicesType);
+	_indexData.resize(indexBufferSize);
 	binmsh.read(_indexData.data(), _indexData.size());
 
 	uint32_t boneCount = binmsh.readUint32LE();

@@ -188,7 +188,13 @@ export class StudioBridgeServer {
   }
 
   private adoptStudio(ws: WebSocket): void {
+    const previous = this.studioSocket;
     this.studioSocket = ws;
+    if (previous && previous !== ws) {
+      // Commands in flight went to the old tab and will never be answered on the new one.
+      this.rejectPending(new Error('Studio connection replaced by a newer tab'));
+      previous.close(4409, 'Replaced by a newer Studio connection');
+    }
     console.error('[DuMalEngine MCP] Three.js Studio connected on live bridge');
   }
 
