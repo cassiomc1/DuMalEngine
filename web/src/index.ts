@@ -357,3 +357,90 @@ export type { Logger, LogLevel } from './engine/Logger';
 
 export { PerformanceMonitor } from './engine/PerformanceMonitor';
 export type { PerformanceStats } from './engine/PerformanceMonitor';
+
+// 17. Declarative Scene Blueprints, Compound Prefabs & Transactional Scene History
+export {
+  BLUEPRINT_FORMAT_VERSION,
+  SceneHistory,
+  applySceneBlueprint,
+  exportSceneBlueprint,
+} from './engine/SceneBlueprint';
+export type {
+  ApplyBlueprintOptions,
+  ApplyBlueprintResult,
+  BlueprintAtmosphere,
+  BlueprintBehavior,
+  BlueprintCamera,
+  BlueprintEntityKind,
+  BlueprintLight,
+  BlueprintMaterial,
+  BlueprintNode,
+  SceneBlueprint,
+  SceneCheckpointInfo,
+  Vec3Tuple,
+} from './engine/SceneBlueprint';
+
+// 18. Spatial Oracle — 3D Raycasting, Line-of-Sight, Ground Snapping & Automated Scene QA
+export {
+  auditScene,
+  hasLineOfSight,
+  queryNearby,
+  raycastWorld,
+  snapEntityToGround,
+} from './engine/SpatialOracle';
+export type {
+  FloatingIssue,
+  LineOfSightResult,
+  NearbyEntityResult,
+  OverlapIssue,
+  SceneAuditOptions,
+  SceneAuditReport,
+  SpatialRaycastHit,
+} from './engine/SpatialOracle';
+
+// 19. Typed EventBus & Declarative Game Rules / Trigger Engine
+export { EventBus } from './engine/EventBus';
+export type { EventHandler, EventRecord } from './engine/EventBus';
+
+export { GameRulesEngine } from './engine/GameRulesEngine';
+export type {
+  ComparisonOp,
+  GameRule,
+  GameRuleAction,
+  GameRuleTrigger,
+  GameRulesCallbacks,
+  GameRulesConfig,
+  GameRulesSnapshot,
+  GameStatus,
+} from './engine/GameRulesEngine';
+
+// 20. Zero-Dependency Procedural Web Audio Synthesizer
+export { ProceduralAudio, SFX_PRESETS } from './engine/ProceduralAudio';
+export type { PlayedSfxEvent, SfxPresetName, SynthPatch } from './engine/ProceduralAudio';
+
+// 21. Seeded Procedural World & Playable Archetype Generator
+export { WORLD_ARCHETYPES, generateProceduralWorld } from './engine/ProceduralWorldGen';
+export type { GeneratedWorld, ProceduralWorldOptions, WorldArchetype } from './engine/ProceduralWorldGen';
+
+// 22. Autonomous NPC Brain — Declarative Behavior Tree & 3D Perception AI
+export {
+  NPCBrain,
+  createCompanionBrain,
+  createGuardBrain,
+  createStalkerBrain,
+} from './engine/NPCBrain';
+export type {
+  BTNode,
+  BTStatus,
+  NPCBrainOptions,
+  NPCDebugSnapshot,
+  NPCPerceptionConfig,
+} from './engine/NPCBrain';
+
+// 23. Cinematic Camera Director & Multi-Shot Sequencer
+export { CinematicDirector } from './engine/CinematicDirector';
+export type { CameraShot, CameraShotKind, EvaluatedCameraPose } from './engine/CinematicDirector';
+
+// 24. Standalone Playable HTML5 3D Game Exporter
+export { exportPlayableHtmlGame } from './engine/GameExporter';
+export type { PlayableExportOptions } from './engine/GameExporter';

@@ -391,7 +391,11 @@ describe('DuMalEngine MCP tool layer', () => {
     expect(byName.get('dumal_send_input')).toMatchObject({ readOnlyHint: false, destructiveHint: false });
 
     const { prompts } = await client.listPrompts();
-    expect(prompts.map((prompt) => prompt.name).sort()).toEqual(['direct_scene', 'test_2d_game']);
+    expect(prompts.map((prompt) => prompt.name).sort()).toEqual([
+      'build_playable_level',
+      'direct_scene',
+      'test_2d_game',
+    ]);
   });
 
   it('tells a disconnected agent exactly how to connect the Studio instead of hanging', async () => {
@@ -502,6 +506,129 @@ describe('DuMalEngine MCP tool layer', () => {
     const tooMany = (await client.callTool({ name: 'dumal_send_input', arguments: { action: 'jump', frames: 5000 } })) as ToolResult;
     expect(tooMany.isError).toBe(true);
     expect(received.length).toBe(before);
+
+    ws.close();
+    await bridge.stop();
+  });
+
+  it('supports blueprint application, spatial queries, checkpoints, simulation stepping, SFX, and batch commands', async () => {
+    const store = new DuMalSceneStore();
+    const bridge = new StudioBridgeServer(store, 0);
+    await bridge.start();
+
+    const received: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const ws = await scriptedStudio(bridge, (action, params) => {
+      received.push({ action, params });
+      if (action === 'get_scene_state') return { snapshot: store.getSnapshot(), stats: { fps: 60 } };
+      if (action === 'apply_blueprint') return { spawned: [{ entityId: 10, name: 'Tower', kind: 'cylinder' }], cleared: 0, totalEntities: 1 };
+      if (action === 'spatial_query') return { score: 100, floatingEntities: [], overlappingPairs: [] };
+      if (action === 'scene_checkpoint') return { saved: { name: params.name, entityCount: 1 } };
+      if (action === 'step_simulation') return { elapsedTime: 0.5, framesStepped: params.frames };
+      if (action === 'play_sfx') return { name: params.preset, volume: 0.8, synthesized: true };
+      if (action === 'batch_commands') return { results: [{ action: 'set_atmosphere', ok: true }] };
+      return { ok: true };
+    });
+    const client = await connectMcp(bridge);
+
+    const bp = resultJson(
+      (await client.callTool({
+        name: 'dumal_apply_blueprint',
+        arguments: {
+          blueprint: { version: 1, name: 'TestLevel', entities: [{ name: 'Tower', kind: 'cylinder', position: [0, 2, 0] }] },
+        },
+      })) as ToolResult
+    );
+    expect(bp.studioSynced).toBe(true);
+    expect(bp.totalEntities).toBe(1);
+
+    const audit = resultJson(
+      (await client.callTool({ name: 'dumal_spatial_query', arguments: { query: 'audit_scene' } })) as ToolResult
+    );
+    expect(audit.score).toBe(100);
+
+    const cp = resultJson(
+      (await client.callTool({ name: 'dumal_scene_checkpoint', arguments: { op: 'save', name: 'v1' } })) as ToolResult
+    );
+    expect((cp.saved as { name: string }).name).toBe('v1');
+
+    const step = resultJson(
+      (await client.callTool({ name: 'dumal_step_simulation', arguments: { frames: 30 } })) as ToolResult
+    );
+    expect(step.framesStepped).toBe(30);
+
+    const sfx = resultJson(
+      (await client.callTool({ name: 'dumal_play_sfx', arguments: { preset: 'thunder' } })) as ToolResult
+    );
+    expect(sfx.name).toBe('thunder');
+
+    const batch = resultJson(
+      (await client.callTool({
+        name: 'dumal_batch_commands',
+        arguments: { commands: [{ action: 'set_atmosphere', params: { preset: 'cauldron_lake_night' } }] },
+      })) as ToolResult
+    );
+    expect((batch.results as Array<{ ok: boolean }>)[0].ok).toBe(true);
+
+    // Capabilities resource is readable
+    const capRes = await client.readResource({ uri: 'dumal://engine/capabilities' });
+    const caps = JSON.parse((capRes.contents[0] as { text: string }).text) as { subsystems: number; worldArchetypes: string[] };
+    expect(caps.subsystems).toBe(24);
+    expect(caps.worldArchetypes).toContain('cyberpunk_alley');
+
+    ws.close();
+    await bridge.stop();
+  });
+
+  it('supports one-shot procedural world generation, cinematic directing, and standalone HTML5 game export', async () => {
+    const store = new DuMalSceneStore();
+    const bridge = new StudioBridgeServer(store, 0);
+    await bridge.start();
+
+    const ws = await scriptedStudio(bridge, (action, params) => {
+      if (action === 'get_scene_state') return { snapshot: store.getSnapshot(), stats: { fps: 60 } };
+      if (action === 'generate_world') {
+        return { archetype: params.archetype, seed: params.seed, spawnPoint: [0, 1, 24], objectives: [], rulesCount: 6 };
+      }
+      if (action === 'direct_cinematic') {
+        return { totalDuration: 4, evaluatedAt: params.atTime, pose: { shotId: 's1', position: [0, 4, 10], target: [0, 2, 0], fov: 65 } };
+      }
+      if (action === 'export_playable_game') {
+        return { title: params.title, entityCount: 18, bytes: 64, html: '<!DOCTYPE html><html><body>Playable</body></html>' };
+      }
+      return { ok: true };
+    });
+    const client = await connectMcp(bridge);
+
+    const world = resultJson(
+      (await client.callTool({
+        name: 'dumal_generate_world',
+        arguments: { archetype: 'cyberpunk_alley', seed: 'v1' },
+      })) as ToolResult
+    );
+    expect(world.archetype).toBe('cyberpunk_alley');
+    expect(world.rulesCount).toBe(6);
+
+    const cine = resultJson(
+      (await client.callTool({
+        name: 'dumal_direct_cinematic',
+        arguments: {
+          shots: [{ id: 's1', kind: 'dolly_zoom', duration: 4, from: [0, 4, 10], to: [0, 4, 5], target: [0, 2, 0] }],
+          atTime: 2,
+        },
+      })) as ToolResult
+    );
+    expect(cine.totalDuration).toBe(4);
+
+    const exported = resultJson(
+      (await client.callTool({
+        name: 'dumal_export_playable_game',
+        arguments: { title: 'Test Game', outputPath: 'test-game-export.html' },
+      })) as ToolResult
+    );
+    expect(exported.status).toBe('exported');
+    expect(typeof exported.savedPath).toBe('string');
+    expect(fs.existsSync(exported.savedPath as string)).toBe(true);
+    fs.rmSync(exported.savedPath as string, { force: true });
 
     ws.close();
     await bridge.stop();

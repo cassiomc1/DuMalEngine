@@ -298,26 +298,50 @@ export class DuMalSceneStore {
     rotation?: [number, number, number];
     scale?: [number, number, number];
     color?: string;
+    emissive?: string;
+    emissiveIntensity?: number;
+    roughness?: number;
+    metalness?: number;
+    intensity?: number;
     visible?: boolean;
-  }): SceneObjectState | null {
+  }): SceneObjectState | SceneLightState | null {
     const target = this.snapshot.objects.find(
       (o) => (input.entityId && o.id === input.entityId) || (input.name && o.name === input.name)
     );
-    if (!target) return null;
-    if (input.position) target.position = { x: input.position[0], y: input.position[1], z: input.position[2] };
-    if (input.rotation) target.rotation = { x: input.rotation[0], y: input.rotation[1], z: input.rotation[2] };
-    if (input.scale) target.scale = { x: input.scale[0], y: input.scale[1], z: input.scale[2] };
-    if (input.color) target.color = input.color;
-    if (typeof input.visible === 'boolean') target.visible = input.visible;
-    return target;
+    if (target) {
+      if (input.position) target.position = { x: input.position[0], y: input.position[1], z: input.position[2] };
+      if (input.rotation) target.rotation = { x: input.rotation[0], y: input.rotation[1], z: input.rotation[2] };
+      if (input.scale) target.scale = { x: input.scale[0], y: input.scale[1], z: input.scale[2] };
+      if (input.color) target.color = input.color;
+      if (input.emissive) target.emissive = input.emissive;
+      if (typeof input.emissiveIntensity === 'number') target.emissiveIntensity = input.emissiveIntensity;
+      if (typeof input.roughness === 'number') target.roughness = input.roughness;
+      if (typeof input.metalness === 'number') target.metalness = input.metalness;
+      if (typeof input.visible === 'boolean') target.visible = input.visible;
+      return target;
+    }
+
+    const light = this.snapshot.lights.find((l) => input.name && l.name === input.name);
+    if (light) {
+      if (input.position) light.position = { x: input.position[0], y: input.position[1], z: input.position[2] };
+      if (input.color) light.color = input.color;
+      if (typeof input.intensity === 'number') light.intensity = input.intensity;
+      return light;
+    }
+
+    return null;
   }
 
   removeEntity(entityId?: string, name?: string): boolean {
-    const before = this.snapshot.objects.length;
+    const beforeObjs = this.snapshot.objects.length;
     this.snapshot.objects = this.snapshot.objects.filter(
       (o) => !((entityId && o.id === entityId) || (name && o.name === name))
     );
-    return this.snapshot.objects.length < before;
+    const beforeLights = this.snapshot.lights.length;
+    if (name) {
+      this.snapshot.lights = this.snapshot.lights.filter((l) => l.name !== name);
+    }
+    return this.snapshot.objects.length < beforeObjs || this.snapshot.lights.length < beforeLights;
   }
 
   setAtmosphere(params: Partial<AtmosphereState> & { preset?: string }): AtmosphereState {

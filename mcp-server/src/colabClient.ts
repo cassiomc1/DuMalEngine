@@ -72,6 +72,14 @@ export function saveBase64Image(outputPath: string, imageBase64: string): string
   return targetPath;
 }
 
+/** Writes a UTF-8 text artifact (such as a standalone playable HTML game) inside `DUMAL_OUTPUT_ROOT`. */
+export function saveOutputText(outputPath: string, content: string): string {
+  const targetPath = resolveOutputPath(outputPath);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fs.writeFileSync(targetPath, content, 'utf-8');
+  return targetPath;
+}
+
 /**
  * Direct HTTP client used by the DuMalEngine MCP Server to query and render
  * scenes on the Google Colab NVIDIA H100 GPU Render Server.
