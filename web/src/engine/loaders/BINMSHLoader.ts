@@ -362,7 +362,13 @@ export class BINMSHLoader {
       offsets.push(stride);
       stride += attributeByteSize(attr.type);
     }
-    if (stride === 0 || part.vertexCount === 0) return null;
+    // Never trust the header count: a corrupt or hostile file would allocate gigabytes before the
+    // per-vertex bounds check below could stop it.
+    const vertexCount = Math.min(
+      part.vertexCount,
+      Math.max(0, Math.floor((vView.byteLength - part.vertexOffset) / Math.max(stride, 1)))
+    );
+    if (stride === 0 || vertexCount === 0) return null;
 
     const posIdx = part.attributes.findIndex((a) => a.usage === 'position');
     if (posIdx === -1) return null;
@@ -370,12 +376,12 @@ export class BINMSHLoader {
     const uvIdx = part.attributes.findIndex((a) => a.usage === 'texCoord');
     const colorIdx = part.attributes.findIndex((a) => a.usage === 'color');
 
-    const positions = new Float32Array(part.vertexCount * 3);
-    const normals = normIdx !== -1 ? new Float32Array(part.vertexCount * 3) : null;
-    const uvs = uvIdx !== -1 ? new Float32Array(part.vertexCount * 2) : null;
-    const colors = colorIdx !== -1 ? new Float32Array(part.vertexCount * 3) : null;
+    const positions = new Float32Array(vertexCount * 3);
+    const normals = normIdx !== -1 ? new Float32Array(vertexCount * 3) : null;
+    const uvs = uvIdx !== -1 ? new Float32Array(vertexCount * 2) : null;
+    const colors = colorIdx !== -1 ? new Float32Array(vertexCount * 3) : null;
 
-    for (let v = 0; v < part.vertexCount; v++) {
+    for (let v = 0; v < vertexCount; v++) {
       const base = part.vertexOffset + v * stride;
       if (base + stride > vView.byteLength) break;
 

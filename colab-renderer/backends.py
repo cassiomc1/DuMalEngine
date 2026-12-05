@@ -475,7 +475,7 @@ sc = bpy.context.scene
 sc.render.engine = 'CYCLES'
 prefs = bpy.context.preferences.addons['cycles'].preferences
 sc.cycles.device = 'CPU'
-for device_type in ('OPTIX', 'CUDA', 'METAL'):
+for device_type in ('OPTIX', 'CUDA'):
     try:
         prefs.compute_device_type = device_type
         prefs.get_devices()

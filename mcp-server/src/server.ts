@@ -66,7 +66,14 @@ export function createDuMalMcpServer({ store, bridge, colab }: CreateServerDeps)
    * instead of being mutated in parallel (which would leave duplicates under store-side ids).
    */
   async function resyncFromStudio(): Promise<void> {
-    if (bridge.isStudioConnected()) await syncAndGetSnapshot();
+    if (!bridge.isStudioConnected()) return;
+    try {
+      await syncAndGetSnapshot();
+    } catch (err) {
+      // The Studio already applied the change; a failed refresh must not turn it into an error
+      // (an agent retrying a spawn would duplicate it). The next sync catches the store up.
+      console.error('[DuMalEngine MCP] Store re-sync after a live change failed:', (err as Error).message);
+    }
   }
 
   /** Tools that act on the live Studio fail fast with the exact step the agent needs to connect it. */
